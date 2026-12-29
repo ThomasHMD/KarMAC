@@ -233,6 +233,7 @@ class Histoire extends EventTarget {
   #ajouts = 0;
   tour = 0;                                 // compte les travaux mis en file
   ouverte = () => null;                     // posé par effets.js : l'entrée dont le contenu n'est pas encore calculé
+  enchaine = () => false;                   // des boucles s'enchaînent : voir karma.etat.enchaine
 
   get peutAnnuler() { return this.#passe.length > 0; }
   get peutRefaire() { return this.#futur.length > 0; }
@@ -244,6 +245,8 @@ class Histoire extends EventTarget {
 
   ajouter({ libelle, annuler, refaire }) {
     const e = { libelle, annuler, refaire };
+    // fait sur une boucle qui n'est pas la tienne : l'annuler plus tard écrirait dans une autre
+    if (this.enchaine()) return e;
     this.#passe.push(e);
     if (this.#passe.length > 200) this.#passe.shift();
     this.#futur.length = 0;
@@ -274,6 +277,7 @@ class Histoire extends EventTarget {
   #rejouer(de, vers, geste) {
     return this.enFile(async (ouverte) => {
       await ouverte?.depose;                // geste en cours : c'est lui qu'on annule, une fois lâché
+      if (this.enchaine()) { dire('La boucle a changé sur le FM-1 en pleine lecture : arrête-la pour annuler.', 'erreur'); return; }
       const e = de.pop();
       if (!e) return;
       this.#dire();
@@ -312,14 +316,17 @@ class Modifie extends EventTarget {
   constructor(karma) {
     super();
     this.#karma = karma;
+    const prevenir = () => {
+      if (this.#prevu) return;
+      this.#prevu = true;
+      image(() => { this.#prevu = false; this.dispatchEvent(new Event('change')); });
+    };
+    karma.sur('enchaine', prevenir);
     karma.sur('change', ({ portee, piste }) => {
       if (portee === 'pas') this.#pas[piste] = undefined;
       else if (portee === 'tout') this.#pas = [];
       if (portee === 'connexion') { if (karma.etat.pret) this.reprendre(); return; }
-      if (!this.#prevu) {
-        this.#prevu = true;
-        image(() => { this.#prevu = false; this.dispatchEvent(new Event('change')); });
-      }
+      prevenir();
     });
   }
 
@@ -335,18 +342,20 @@ class Modifie extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  global(id) { return Boolean(this.#base) && this.#base.globaux[id] !== this.#karma.etat.globaux[id]; }
+  // Pendant un enchaînement, ce qui diffère est une autre boucle, pas une retouche.
+  get #juge() { return Boolean(this.#base) && !this.#karma.etat.enchaine; }
+  global(id) { return this.#juge && this.#base.globaux[id] !== this.#karma.etat.globaux[id]; }
   avant(portee, piste, id) {
     return portee === 'global' ? this.#base?.globaux[id] : this.#base?.pistes[piste]?.params[id];
   }
   param(piste, id) {
     const b = this.#base?.pistes[piste];
-    return Boolean(b) && b.params[id] !== this.#karma.etat.pistes[piste]?.params[id];
+    return Boolean(b) && this.#juge && b.params[id] !== this.#karma.etat.pistes[piste]?.params[id];
   }
 
   valeur() {
     const { etat } = this.#karma;
-    if (!this.#base || !etat.pret) return false;
+    if (!this.#juge || !etat.pret) return false;
     return !egal(this.#base.globaux, etat.globaux)
       || etat.pistes.some((p, t) => !egal(this.#base.pistes[t].params, p.params) || this.#base.pistes[t].pas !== (this.#pas[t] ??= JSON.stringify(p.pas)));
   }
@@ -378,6 +387,7 @@ export function creerContexte({ pont, karma, jumeau = null, miroir = null }) {
   });
 
   const histoire = new Histoire();
+  histoire.enchaine = () => Boolean(karma.etat.enchaine);
   karma.sur('change', ({ portee, valeur }) => { if (portee === 'connexion' && !valeur) histoire.vider(); });
   const modifie = new Modifie(karma);
   // Attendre la machine, c'est aussi attendre que le dernier geste sur un générateur soit compté.

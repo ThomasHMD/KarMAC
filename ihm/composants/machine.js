@@ -20,7 +20,7 @@ const NOIRES = new Set([1, 3, 6, 8, 10]);
 const A_PART = {
   PLAY: 'Lecture de l’application : la machine joue ou s’arrête.',
   REC: 'Inerte sur le dessin : l’enregistrement en jouant se fait sur la machine ; la grille de l’application écrit les pas.',
-  SAVE: 'Inerte sur le dessin : enregistrer dans la machine se fait sur elle ou par les parties A à D ; « Garder » et « Sauvegardes », en haut, gardent tout sur le Mac.',
+  SAVE: 'Inerte sur le dessin : enregistrer dans la machine se fait sur elle ou par les boucles A à D ; « Garder » et « Sauvegardes », en haut, gardent tout sur le Mac.',
 };
 
 export function monter(racine, ctx) {

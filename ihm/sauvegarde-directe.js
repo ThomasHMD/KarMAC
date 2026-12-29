@@ -97,6 +97,8 @@ export class SauvegardeDirecte {
     this.#surEtat = surEtat;
     this.#geles = new Set(geles);
     this.#geler = surGel;
+    // Des boucles s'enchaînaient : à l'arrêt ta boucle revient, et la copie avec elle.
+    karma.sur('enchaine', (oui) => { if (!oui) this.#marquer(); });
   }
 
   get enAttente() { return this.#premier !== null; }
@@ -169,7 +171,8 @@ export class SauvegardeDirecte {
   // Rend la promesse de la copie lancée, sinon null.
   tic() {
     const { etat } = this.#karma;
-    if (this.#enCours || !etat.pret || this.#karma.restaurationEnCours || this.#bloque() || !this.du()) return null;
+    // en SONG, l'objet 0 est la boucle en train de jouer : la dernière bonne copie reste
+    if (this.#enCours || !etat.pret || etat.enchaine || etat.douteux || this.#karma.restaurationEnCours || this.#bloque() || !this.du()) return null;
     this.#enCours = this.#copier().finally(() => { this.#enCours = null; });
     return this.#enCours;
   }
@@ -245,6 +248,7 @@ export class SauvegardeDirecte {
     const signature = this.#signer();
     const photo = this.#photo();
     const releve = this.#releve;
+    const depuis = this.#karma.etat.enchainements;
     this.#premier = this.#dernier = null;
     this.#dire({ ...avant, etat: 'copie', raison: '', ecrit: null });
     const remettre = () => {
@@ -258,6 +262,8 @@ export class SauvegardeDirecte {
       const verrous = this.#karma.etat.transport.joue
         && this.#karma.etat.pistes.some((p) => p.pas.some((x) => x && Object.keys(x.verrous).length));
       const objects = await this.#karma.lireDifference(this.#connus, { mesure: (ms) => { this.#listes = [...this.#listes, ms].slice(-3); } });
+      await this.#karma.vider();                // une relecture demandée pendant celle-ci dit peut-être une autre boucle
+      this.#karma.verifierTaBoucle(depuis);
       const lue = empreinte(objects);
       let ecrit = null;
       let nouveau = false;
@@ -292,7 +298,7 @@ export class SauvegardeDirecte {
       this.#dire({ etat: 'garde', quand, raison: '', ecrit });
     } catch (erreur) {
       this.#derniere = this.#maintenant();
-      if (erreur.code === 'interrompue' || /déconnecté|non branché/i.test(erreur.message)) {
+      if (['interrompue', 'lecture-en-cours'].includes(erreur.code) || /déconnecté|non branché/i.test(erreur.message)) {
         remettre();
         this.#dire({ ...avant, ecrit: null });
       } else if (erreur.code === 'change') {

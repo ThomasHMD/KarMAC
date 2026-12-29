@@ -17,7 +17,7 @@
 //   miroir.cale  : true quand le départ de la lecture est connu (lancée par le Mac, ou vue partir sur la machine)
 import { CMD, restaurerObjets, lireObjets, v14, u35, lireV14, unpack7, decoderPas, decoderBatterie, TEMPS, effetGlobal, estTonalite, PISTE_BATTERIE } from '../karma.js';
 import { aSaPortee, groupeEffet } from '../effets.js';
-import { grille, instant } from '../composants/sequenceur-temps.js';
+import { grille, instant, debutDeBloc } from '../composants/sequenceur-temps.js';
 import { photographier, differences, entreeDe, appliquer, aPlat, noterGeste, GLOBAUX_EXCLUS, GLOBAUX_DE_PISTE } from '../histoire.js';
 
 const OBJETS = [6, 7, 9, 10, 2, 3, 4, 5, 0, 1];   // sons, kits HEX, MIDI, projets, projet en cours, réglages
@@ -70,6 +70,7 @@ export class Miroir {
   #derniereCorrection = 0;
   #suit = null;                   // 'mac', 'machine' ou null : l'horloge que suit la lecture du dessin
   #mac = null;                    // le dernier événement `horloge` du pont
+  #origine = 0;                   // la noire, depuis START, où le bloc en cours d'une chanson ou d'une chaîne a commencé
   #stat = null;                   // le dernier STAT : {joue, ms}
   #mesure = null;                 // {trajet, ecart} : heure du Mac moins heure de la machine, prise au trajet le plus court
   #depart = null;                 // PLAY sur la machine : {ms (à son heure), noires, bpm}
@@ -156,6 +157,7 @@ export class Miroir {
     this.#fins = [
       this.#karma.sur('change', (c) => this.#suivre(c)),
       this.#karma.sur('stat', (s) => this.#statuer(s)),
+      this.#karma.sur('bloc', (quand) => this.#repartir(quand)),
       j.sur('push', () => this.#pousse()),
       j.sur('etat', (e) => { this.joue = e.joue; this.pas = e.pas; }),
     ];
@@ -498,9 +500,9 @@ export class Miroir {
   // (à 30 ms près : un STAT toutes les 60 ms ; plus serré, le FM-1 perd des réponses, 5 remises de projet sur 36 à 30 ms), puis compté à SON heure : le quartz des deux appareils peut différer, l'écart ne grandit pas.
   #ancre() {
     const retard = this.decalage;
-    if (this.#suit === 'mac') return { noires: this.#mac.compte / 24, quand: this.#mac.heure + retard, bpm: this.#mac.bpm };
+    if (this.#suit === 'mac') return { noires: this.#mac.compte / 24 - this.#origine, quand: this.#mac.heure + retard, bpm: this.#mac.bpm };
     const { ms, noires, bpm } = this.#depart;
-    return { noires, quand: ms + this.#mesure.ecart + retard, bpm };
+    return { noires: noires - this.#origine, quand: ms + this.#mesure.ecart + retard, bpm };
   }
 
   #partir(suit) {
@@ -508,10 +510,22 @@ export class Miroir {
     this.#enFile(() => (this.#suit === suit ? this.#jumeau.suivre({ ...this.#ancre(), depart: true }) : null));
   }
 
+  // La machine repart au premier pas à chaque bloc : le dessin aussi, depuis la barre où il a commencé.
+  #repartir(quand) {
+    if (!this.#suit) return;
+    const d = this.#suit === 'mac' ? { noires: this.#mac.compte / 24, ms: this.#mac.heure, bpm: this.#mac.bpm }
+      : { ...this.#depart, ms: this.#depart.ms + this.#mesure.ecart };
+    const debut = debutDeBloc(d.noires + ((quand - d.ms) * d.bpm) / 60000);
+    if (debut === null) return;
+    this.#origine = debut;
+    this.#partir(this.#suit);
+  }
+
   #corriger() { this.#jumeau.suivre(this.#ancre()).catch(() => {}); }
 
   #cesser() {
     this.#suit = null;
+    this.#origine = 0;
     this.#enFile(async () => {
       if (this.#suit) return;
       await this.#jumeau.lecture(false);
@@ -527,7 +541,7 @@ export class Miroir {
     const depart = e.joue && (!this.#mac?.joue || e.compte === 0);
     this.#mac = { ...e, depuis: depart ? Date.now() : this.#mac?.depuis };
     if (!e.joue) { if (this.#suit === 'mac') this.#cesser(); }
-    else if (depart) this.#partir('mac');
+    else if (depart) { this.#origine = 0; this.#partir('mac'); }
     else if (this.#suit === 'mac') this.#corriger();
   }
 
@@ -556,6 +570,7 @@ export class Miroir {
     if (this.#mac?.joue && Date.now() - this.#mac.depuis < 1500) { this.#partir('mac'); return; }
     const encadre = avant && !avant.joue && !redemarree && ms - avant.ms < 600;
     this.#depart = { ms: encadre ? (avant.ms + ms) / 2 : ms, noires: 0, bpm, encadre, fenetre: encadre ? [avant.quand, quand] : null };
+    this.#origine = 0;
     this.#caler();                                  // le son a pu arriver avant ce STAT
     this.#partir('machine');
   }

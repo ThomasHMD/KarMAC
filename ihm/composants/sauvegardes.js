@@ -8,23 +8,22 @@ import { feuille, h, menage, pret } from './jeu-commun.js';
 import { lier, info } from './bulle.js';
 import { SauvegardeDirecte } from '../sauvegarde-directe.js';
 import { FORMAT as MORCEAU, controlerMorceau } from '../morceaux.js';
+import { FORMAT as CHANSON, controlerChanson } from '../chanson.js';
 
-const PAS_CONNU = 'Ce fichier n’est ni une sauvegarde, ni un morceau, ni un son du FM-1.';
+const PAS_CONNU = 'Ce fichier n’est ni une sauvegarde, ni une chanson, ni une boucle, ni un son du FM-1.';
 const TAILLE_MAX = 20_000_000;   // octets, comme l'import natif (Panneau.swift)
 const GELES = 'fm1.sauvegardes-gelees';     // fichiers automatiques restaurés : la copie ne les réécrit plus
 const SYNC = 13;                // réglage global de la machine ; 1 = USB
 const PARTIES = [
   { cle: 'tout', nom: 'Tout', objets: null },
-  { cle: 'travail', nom: 'Projet en cours', objets: [0] },
-  { cle: 'a', nom: 'Partie A', objets: [2] },
-  { cle: 'b', nom: 'Partie B', objets: [3] },
-  { cle: 'c', nom: 'Partie C', objets: [4] },
-  { cle: 'd', nom: 'Partie D', objets: [5] },
+  { cle: 'travail', nom: 'Ta boucle', objets: [0] },
+  { cle: 'a', nom: 'Boucle A', objets: [2] },
+  { cle: 'b', nom: 'Boucle B', objets: [3] },
+  { cle: 'c', nom: 'Boucle C', objets: [4] },
+  { cle: 'd', nom: 'Boucle D', objets: [5] },
   { cle: 'reglages', nom: 'Réglages', objets: [1, 10] },
   { cle: 'sons', nom: 'Sons utilisateur et kits', objets: [6, 7, 8, 9] },
 ];
-const NOMS_OBJETS = { 0: 'Projet en cours', 2: 'Partie A (projet 1)', 3: 'Partie B (projet 2)', 4: 'Partie C (projet 3)', 5: 'Partie D (projet 4)' };
-const nommer = (id) => NOMS_OBJETS[id] ?? nomObjet(id);
 
 const deux = (n) => String(n).padStart(2, '0');
 const horodatage = (d = new Date()) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())} ${deux(d.getHours())}h${deux(d.getMinutes())}`;
@@ -42,7 +41,7 @@ export function expliquer(erreur) {
   if (/déconnecté|non branché|ne répond|pas de réponse/i.test(m)) {
     return 'La machine a été débranchée pendant l’opération. Rebranche-la et relance la même restauration : chaque objet est écrit en entier ou pas du tout.';
   }
-  if (erreur?.ecrits) return `${m} Déjà restaurés : ${erreur.ecrits.map(nommer).join(', ') || 'aucun'}. Relancer la restauration suffit.`;
+  if (erreur?.ecrits) return `${m} Déjà restaurés : ${erreur.ecrits.map((id) => nomObjet(id)).join(', ') || 'aucun'}. Relancer la restauration suffit.`;
   return m;
 }
 
@@ -58,7 +57,7 @@ export function monter(racine, ctx) {
   let ouvert = null;              // {nom, quoi: 'restaurer'|'renommer'}
   let tempo = null;              // état du pont : syncOrigine va dans le fichier
   let temoin = null;             // restauration pas allée au bout
-  let temoinVu = false;
+  let temoinVu = '';             // la date de celle qu'on a déjà montrée
   let enRestauration = false;
 
   const appeler = (nom, args) => ctx.pont.appeler(nom, args);
@@ -96,7 +95,7 @@ export function monter(racine, ctx) {
     h('header', {}, h('h2', { id: 'sv-titre' }, 'Sauvegardes'),
       h('button', { type: 'button', class: 'btn mini sv-finder', onclick: () => montrerDossier() }, 'Montrer le dossier dans le Finder'),
       fermer),
-    h('p', { class: 'sv-role' }, 'Pour revenir en arrière sur tout le FM-1. Pour garder un morceau et le rejouer, prends Morceaux.'),
+    h('p', { class: 'sv-role' }, 'Pour revenir en arrière sur tout le FM-1. Pour garder une chanson ou une boucle et la rejouer, prends Chanson.'),
     h('div', { class: 'sv-actions' },
       groupe('Garder', 'sauvegarder', 'Dans la liste ci-dessous, sur le Mac.', garderVersion, sonPiste),
       groupe('Importer', 'importer', 'Ou glisse le fichier sur la fenêtre. Rien n’est écrit sur le FM-1.', boutonImporter),
@@ -146,7 +145,7 @@ export function monter(racine, ctx) {
   };
 
   async function relire() {
-    liste = (await appeler('fichiers.lister')).filter((f) => f.type !== 'morceau');      // ceux-là ont leur menu
+    liste = (await appeler('fichiers.lister')).filter((f) => f.type !== 'morceau' && f.type !== 'chanson');   // ceux-là ont leur popup
     const vus = new Map();
     for (const f of liste) {
       const empreinte = `${f.date}|${f.taille}`;
@@ -211,7 +210,7 @@ export function monter(racine, ctx) {
     return reel;
   }
 
-  // L'état d'avant un morceau chargé, une partie écrite ou une page blanche, rangé comme « Avant restauration ».
+  // L'état d'avant une boucle ou une chanson chargée, une boucle écrite ou une page blanche, rangé comme « Avant restauration ».
   // `pour` : ce que l'appli dit écrire ; il retrouve ce fichier si l'écriture est coupée (voir interrompue).
   async function garderAvant(titre, pour) {
     const nom = `${titre} ${horodatage()}`.replace(/[/\\:]/g, '-').slice(0, 96);
@@ -316,15 +315,15 @@ export function monter(racine, ctx) {
       trouves = verifierSauvegarde(s);
     } catch (e) { signaler(e); return false; }
     const vises = (objets ?? [...trouves.keys()]).filter((id) => trouves.has(id) && id < 32);
-    if (!vises.length) { signaler(new Error('Cette sauvegarde ne contient pas cette partie.')); return false; }
-    const lignes = vises.map((id) => `${nommer(id)}${trouves.get(id).length ? '' : ' (vide dans la sauvegarde : sera effacé)'}`);
+    if (!vises.length) { signaler(new Error('Cette sauvegarde ne contient pas ce que tu as choisi.')); return false; }
+    const lignes = vises.map((id) => `${nomObjet(id)}${trouves.get(id).length ? '' : ' (vide dans la sauvegarde : sera effacé)'}`);
     const reglages = vises.some((id) => id === 1 || id === 10);
     const texte = `Restauration de « ${f.titre} » (${partie.nom})`;
     const reponse = await demander({
       titre: `Restaurer « ${f.titre} » ?`,
       lignes: [
         `Sera remplacé sur la machine : ${lignes.join(', ')}.`,
-        `Ne sera pas remplacé : les échantillons (ils se remettent avec l’éditeur officiel)${reglages ? ' ; les réglages de branchement (synchro, entrée MIDI, canaux MIDI, rôle des potards en MIDI), qui restent ceux de la machine' : ''}${objets ? ' ; toutes les autres parties' : ''}.`,
+        `Ne sera pas remplacé : les échantillons (ils se remettent avec l’éditeur officiel)${reglages ? ' ; les réglages de branchement (synchro, entrée MIDI, canaux MIDI, rôle des potards en MIDI), qui restent ceux de la machine' : ''}${objets ? ' ; tout le reste' : ''}.`,
         'L’état présent est d’abord sauvegardé, sous « Avant restauration » (jamais effacé automatiquement).',
       ],
       coche: reglages ? 'Reprendre aussi les réglages de branchement du fichier' : null,
@@ -359,8 +358,8 @@ export function monter(racine, ctx) {
         }
         // SYNC refusé : la restauration, elle, est faite ; le dire en dernier.
         const refus = reglages ? await appeler('tempo.reposer').then(() => null, (e) => e) : null;
-        const echantillons = r.ignores.length ? ` Non écrits : ${r.ignores.map(nommer).join(', ')}.` : '';
-        ctx.dire(`Restauré : ${r.ecrits.map(nommer).join(', ')}.${echantillons}`, 'ok');
+        const echantillons = r.ignores.length ? ` Non écrits : ${r.ignores.map((id) => nomObjet(id)).join(', ')}.` : '';
+        ctx.dire(`Restauré : ${r.ecrits.map((id) => nomObjet(id)).join(', ')}.${echantillons}`, 'ok');
         ouvert = null;
         await relire();
         await lirePresent();
@@ -386,8 +385,8 @@ export function monter(racine, ctx) {
     const partie = PARTIES.find((p) => p.nom === nomPartie) ?? PARTIES[0];
     const avant = liste.find((f) => contenus.get(f.nom)?.fm1?.pour === t.texte);
     const { choix: quoi } = await demander({
-      titre: 'Une restauration a été interrompue',
-      lignes: [`${t.texte ?? 'Restauration'}, le ${dateClaire(t.date)}.`, `Déjà écrit sur la machine : ${t.ecrits?.map(nommer).join(', ') || 'on ne sait pas'}.`,
+      titre: 'Une écriture dans le FM-1 a été interrompue',
+      lignes: [`${t.texte ?? 'Restauration'}, le ${dateClaire(t.date)}.`, `Déjà écrit sur la machine : ${t.ecrits?.map((id) => nomObjet(id)).join(', ') || 'on ne sait pas'}.`,
         'Le reste est resté comme avant : la machine mélange les deux états.'],
       boutons: [['ecarter', 'Ignorer'], ...(avant ? [['avant', 'Revenir à l’état d’avant']] : []), ...(source ? [['reprendre', 'Reprendre la restauration', 'pri']] : []), ['plus-tard', 'Plus tard']],
     });
@@ -402,10 +401,10 @@ export function monter(racine, ctx) {
     temoin = e.temoin ?? null;
     voirTemoin();
   }));
-  // Une fois la machine lue, et une seule fois par lancement.
+  // Une fois la machine lue, une fois par interruption. Celle d'une chanson dont l'appli se souvient : morceaux.js.
   function voirTemoin() {
-    if (temoin?.etat !== 'interrompue' || temoinVu || enRestauration || !pret(ctx)) return;
-    temoinVu = true;
+    if (temoin?.etat !== 'interrompue' || temoinVu === temoin.date || enRestauration || ctx.morceaux?.reprend || !pret(ctx)) return;
+    temoinVu = temoin.date;
     queueMicrotask(() => interrompue(temoin));
   }
 
@@ -467,19 +466,20 @@ export function monter(racine, ctx) {
   }
 
   /* ---- importer : le fichier entre dans la liste, rien n'est écrit sur la machine ---- */
-  // Rend ce qu'il faut garder : un morceau est réduit à ses champs connus.
+  // Rend ce qu'il faut garder : une boucle ou une chanson est réduite à ses champs connus.
   function controler(c) {
     if (c?.format === MORCEAU) return controlerMorceau(c);
+    if (c?.format === CHANSON) return controlerChanson(c);
     if (c?.format === 'sloop-backup') verifierSauvegarde(c);
     else if (c?.format !== 'fm1-son' || !Array.isArray(c.params) || typeof c.moteur !== 'string') {
       throw new Error(PAS_CONNU);
     }
     return c;
   }
-  // Ce qui vient d'arriver : la liste, et aussitôt « Restaurer… » ou « Charger sur la piste N… ». Un morceau va dans
-  // son menu, sur « Charger ».
+  // Ce qui vient d'arriver : la liste, et aussitôt « Restaurer… » ou « Charger sur la piste N… ». Une boucle ou une chanson
+  // va dans la popup « Chanson », sur « Charger ».
   async function recevoir(nom, contenu) {
-    if (contenu.format === MORCEAU) {
+    if (contenu.format === MORCEAU || contenu.format === CHANSON) {
       if (boite.open) boite.close();
       await ctx.morceaux.recevoir(nom);
       return;
@@ -530,7 +530,7 @@ export function monter(racine, ctx) {
     });
   }
 
-  async function renommer(f, nouveau) {
+  async function renomObjet(f, nouveau) {
     ouvert = null;
     const propre = nouveau.trim();
     if (propre && propre !== f.titre) {
@@ -555,7 +555,7 @@ export function monter(racine, ctx) {
     try { verifierSauvegarde(c); } catch (e) { return ['sv-diff erreur', e.message]; }
     if (!present) return ['sv-diff', pret(ctx) ? 'Comparaison…' : 'Machine débranchée : pas de comparaison'];
     const d = comparer(c, present);
-    return d.length ? ['sv-diff', `Diffère de la machine : ${d.map((x) => nommer(x.id)).join(', ')}`] : ['sv-diff pareil', 'Identique à la machine'];
+    return d.length ? ['sv-diff', `Diffère de la machine : ${d.map((x) => nomObjet(x.id)).join(', ')}`] : ['sv-diff pareil', 'Identique à la machine'];
   }
 
   function entree(f) {
@@ -571,10 +571,10 @@ export function monter(racine, ctx) {
       const champ = h('input', { type: 'text', class: 'sv-nom-champ', value: f.titre, 'aria-label': 'Nouveau nom', maxlength: 100 });
       champ.addEventListener('keydown', (e) => {
         if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Enter') { e.preventDefault(); renommer(f, champ.value).then(() => apresSaisie(boite)); }
+        if (e.key === 'Enter') { e.preventDefault(); renomObjet(f, champ.value).then(() => apresSaisie(boite)); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ouvert = null; dessiner(); apresSaisie(boite); }
       });
-      titre = h('span', { class: 'sv-renom' }, champ, h('button', { type: 'button', class: 'btn mini pri', onclick: () => renommer(f, champ.value) }, 'Valider'));
+      titre = h('span', { class: 'sv-renom' }, champ, h('button', { type: 'button', class: 'btn mini pri', onclick: () => renomObjet(f, champ.value) }, 'Valider'));
       image(() => { champ.focus(); champ.select(); });
     } else titre = h('b', { class: 'sv-titre' }, f.titre);
     const action = (texte, fn, classe = '') => h('button', { type: 'button', class: `btn mini ${classe}`, onclick: fn }, texte);
@@ -651,9 +651,10 @@ export function monter(racine, ctx) {
   /* ---- menu Fichier de macOS (Panneau.swift) : les mêmes fonctions que les boutons ---- */
   const MENU = { garder: sauvegarder, importer, exporter: exporterTout, son: exporterSonPiste, finder: montrerDossier };
   m.ajouter(ctx.pont.sur('menu', ({ action }) => {
+    if (!Object.hasOwn(MENU, action)) return;                        // le menu Aide passe par le même chemin (aide.js)
     if (ctx.wavEnSerie) return ctx.dire('Enregistrement en cours : le menu Fichier attend qu’il soit fini.');
     if (enRestauration) ctx.dire('Restauration en cours : le menu Fichier attend qu’elle soit finie.');
-    else if (Object.hasOwn(MENU, action)) MENU[action]();
+    else MENU[action]();
   }));
 
   m.ecouter(boite, 'close', () => { ouvert = null; proposer(null); });

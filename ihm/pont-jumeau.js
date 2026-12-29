@@ -273,7 +273,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       nom, titre: c.fm1?.nom || c.nom || nom.replace(/\..*$/, ''), note: c.fm1?.note ?? '', date: c.date ?? '',
       firmware: c.firmware ?? '', auto: Boolean(c.fm1?.automatique),
       taille: JSON.stringify(c).length,
-      type: { 'sloop-backup': 'sauvegarde', 'fm1-son': 'son', 'fm1-morceau': 'morceau' }[c.format] ?? 'autre',
+      type: { 'sloop-backup': 'sauvegarde', 'fm1-son': 'son', 'fm1-morceau': 'morceau', 'fm1-chanson': 'chanson' }[c.format] ?? 'autre',
     })).toSorted((a, b) => b.date.localeCompare(a.date)),
     'fichiers.lire': ({ nom }) => lu(nom),
     'fichiers.ecrire': ({ nom, contenu, remplacer }) => {
@@ -285,9 +285,9 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       const contenu = lu(nom);
       dossier.delete(nom);
       const reel = libre(nouveau);
-      const titre = reel.replace(/(\.fm1son|\.fm1morceau)?\.json$/, '');             // comme l'appli : le titre suit le nom
+      const titre = reel.replace(/(\.fm1son|\.fm1chanson|\.fm1morceau)?\.json$/, '');             // comme l'appli : le titre suit le nom
       if (contenu.fm1) contenu.fm1.nom = titre;
-      if (contenu.format === 'fm1-morceau') contenu.nom = titre;
+      if (contenu.format === 'fm1-morceau' || contenu.format === 'fm1-chanson') contenu.nom = titre;
       dossier.set(reel, contenu);
       return { nom: reel };
     },

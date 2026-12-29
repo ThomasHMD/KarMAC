@@ -125,7 +125,7 @@ export const PARAMETRES = [
   {"cle": "global.-.PART", "portee": "global", "id": 16, "page": "-", "etiquette": "PART", "symbole": "G_SLOT", "nom": "Section visée", "nomLong": "Section A à D visée par Load / Save", "aide": "Ne fait rien depuis l’ordinateur. La machine n’a plus cette page.", "source": "params.c (3.0.5 : sections sur l’écran SONG)", "type": "inutilisé", "min": 1, "max": 4, "def": 1, "format": {"sorte": "liste"}, "valeurs": [{"v": 1, "brut": "A", "libelle": "La"}, {"v": 2, "brut": "B", "libelle": "Si"}, {"v": 3, "brut": "C", "libelle": "Do"}, {"v": 4, "brut": "D", "libelle": "Ré"}], "groupe": "systeme", "ordre": 5},
   {"cle": "global.-.NAME", "portee": "global", "id": 17, "page": "-", "etiquette": "NAME", "symbole": "G_NAME", "nom": "Name (inutilisé)", "nomLong": "Nom de section (inutilisé)", "aide": "Ne fait rien.", "source": "params.c G_NAME (valeur « -- »)", "type": "inutilisé", "min": 0, "max": 0, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}], "groupe": "systeme", "ordre": 8},
   {"cle": "global.-.LOAD", "portee": "global", "id": 18, "page": "-", "etiquette": "LOAD", "symbole": "G_LOAD", "nom": "Charger section", "nomLong": "Charger la section visée", "aide": "Ne fait rien depuis l’ordinateur. Pour charger une partie, clique A, B, C ou D dans la barre du haut.", "source": "ui_input.c edit_param G_LOAD ; editor.c ED_SET ; composants/barre.js", "type": "action", "min": 0, "max": 1, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}, {"v": 1, "brut": "GO", "libelle": "Lancer"}], "effet": "Sur la machine seulement, deux crans : charge la section A à D visée (le travail non enregistré est remplacé). Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien.", "groupe": "systeme", "ordre": 6},
-  {"cle": "global.-.SAVE", "portee": "global", "id": 19, "page": "-", "etiquette": "SAVE", "symbole": "G_SAVE", "nom": "Enregistrer section", "nomLong": "Enregistrer dans la section visée", "aide": "Ne fait rien depuis l’ordinateur. Pour garder ton travail dans une partie, ouvre Morceaux dans la barre du haut.", "source": "ui_input.c edit_param G_SAVE ; editor.c ED_SET ; composants/barre.js", "type": "action", "min": 0, "max": 1, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}, {"v": 1, "brut": "GO", "libelle": "Lancer"}], "effet": "Sur la machine seulement, deux crans : écrit la boucle dans la section A à D visée. Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien.", "groupe": "systeme", "ordre": 7},
+  {"cle": "global.-.SAVE", "portee": "global", "id": 19, "page": "-", "etiquette": "SAVE", "symbole": "G_SAVE", "nom": "Enregistrer section", "nomLong": "Enregistrer dans la section visée", "aide": "Ne fait rien depuis l’ordinateur. Pour sauver ta boucle dans A à D, ouvre Chanson dans la barre du haut.", "source": "ui_input.c edit_param G_SAVE ; editor.c ED_SET ; composants/barre.js", "type": "action", "min": 0, "max": 1, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}, {"v": 1, "brut": "GO", "libelle": "Lancer"}], "effet": "Sur la machine seulement, deux crans : écrit la boucle dans la section A à D visée. Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien.", "groupe": "systeme", "ordre": 7},
   {"cle": "global.-.ENG", "portee": "global", "id": 20, "page": "-", "etiquette": "ENG", "symbole": "G_ENGSEL", "nom": "Moteur", "nomLong": "Moteur de la piste sélectionnée", "aide": "La façon de fabriquer le son. Seule la piste 1 a le choix, entre Acid et Juno.", "source": "GUIDE §17 ; editor.c ED_SET G_ENGSEL ; engines.c eng_allowed", "type": "liste", "min": 0, "max": 15, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 12, "brut": "PLAITS", "libelle": "Plaits", "piste": 2}, {"v": 13, "brut": "ELEMENTS", "libelle": "Elements", "piste": 1}, {"v": 14, "brut": "ACID", "libelle": "Acid", "piste": 0}, {"v": 15, "brut": "JUNO", "libelle": "Juno", "piste": 0}], "porteeReelle": "piste", "groupe": "systeme", "ordre": 4},
   {"cle": "global.-.SET", "portee": "global", "id": 21, "page": "-", "etiquette": "SET", "symbole": "G_ENGGO", "nom": "Set moteur (inutilisé)", "nomLong": "Validation du moteur (inutilisé)", "aide": "Ne fait rien : le moteur change dès que tu le choisis.", "source": "params.c G_ENGGO (aucune lecture dans le code)", "type": "inutilisé", "min": 0, "max": 1, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}, {"v": 1, "brut": "GO", "libelle": "Lancer"}], "groupe": "systeme", "ordre": 9},
   {"cle": "global.TOOLS.CLRSQ", "portee": "global", "id": 22, "page": "TOOLS", "etiquette": "CLRSQ", "symbole": "G_CLRSEQ", "nom": "Effacer la séquence", "nomLong": "Effacer la séquence de la piste (Clear Sequence)", "aide": "Vide la séquence de la piste choisie. Le son de la piste ne change pas.", "source": "GUIDE §13 ; ui_input.c", "type": "action", "min": 0, "max": 1, "def": 0, "format": {"sorte": "liste"}, "valeurs": [{"v": 0, "brut": "--", "libelle": "(rien)"}, {"v": 1, "brut": "GO", "libelle": "Lancer"}], "effet": "Sur la machine, deux crans : efface le motif de la piste sélectionnée (annulable). Écrire la valeur par USB ne déclenche rien.", "porteeReelle": "piste", "groupe": "systeme", "ordre": 1},
@@ -2151,7 +2151,7 @@ export const MODULES = {
   "titre": "Random",
   "quoi": "Fabrique un son au hasard pour cette piste, avec le moteur choisi. L’appli le joue d’abord sans que tu l’entendes, et ne garde qu’un son juste, assez fort et sans saturation.",
   "essayer": "Lance la séquence, puis clique plusieurs fois. ⌘Z remet le son d’avant.",
-  "attention": "Le son change, avec sa voix (Poly, Mono, Legato, Unisson, glide) : ni le volume, ni les effets, ni la gamme, ni la séquence. Une piste qui joue des accords reste en Poly."
+  "attention": "Seul le son change : ni le volume, ni les effets, ni la gamme, ni la séquence."
  },
  "random-batterie": {
   "titre": "Random",
@@ -2248,20 +2248,20 @@ export const MODULES = {
   "titre": "Lecture",
   "quoi": "Lance ou arrête les séquences des quatre pistes ensemble.",
   "essayer": "Pose quelques frappes sur la batterie, puis clique Lecture.",
-  "attention": "Pendant la lecture, tu ne peux ni charger ni ranger une partie. Arrête-la d’abord.",
+  "attention": "Pendant la lecture, tu ne peux ni charger ni sauver une boucle. Arrête-la d’abord.",
   "machine": "bouton PLAY"
  },
  "parties": {
-  "titre": "Parties A à D",
-  "quoi": "Quatre morceaux rangés dans le FM-1. Il les garde même éteint, et sait les jouer l’un après l’autre.",
-  "essayer": "Ouvre Morceaux et range ton travail dans une partie vide.",
-  "attention": "Charger une partie remplace ton travail en cours. ⌘Z le remet.",
+  "titre": "Boucles A à D",
+  "quoi": "Quatre boucles sauvées dans le FM-1. Il les garde même éteint.",
+  "essayer": "Ouvre Chanson et sauve ta boucle dans A, B, C ou D.",
+  "attention": "Charger une boucle remplace la tienne. ⌘Z la remet.",
   "i": true
  },
  "morceaux": {
-  "titre": "Morceaux",
-  "quoi": "Tes morceaux gardés sur le Mac, autant que tu veux. Le FM-1, lui, n’en retient que quatre.",
-  "essayer": "Garde celui-ci sous un nom, change tout, puis recharge-le."
+  "titre": "Chanson",
+  "quoi": "Tes boucles, leur ordre, et les chansons gardées sur le Mac.",
+  "essayer": "Sauve ta boucle en A, puis ajoute A à la chanson."
  },
  "wav": {
   "titre": "Enregistrer le son",
@@ -2272,7 +2272,7 @@ export const MODULES = {
  "page-blanche": {
   "titre": "Page blanche",
   "quoi": "Tout repart comme sur un FM-1 neuf : sons de départ, aucune note, 90 BPM.",
-  "essayer": "Garde d’abord ton travail dans Morceaux si tu veux le retrouver plus tard.",
+  "essayer": "Garde d’abord ta boucle dans Chanson si tu veux la retrouver plus tard.",
   "machine": "SAVE > TOOLS > NEW"
  },
  "annuler": {

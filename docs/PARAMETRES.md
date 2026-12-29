@@ -334,7 +334,7 @@ Généré par `python3 outils/catalogue.py` ; les textes se modifient dans [`out
 | Moteur | ENG |  | 20 | liste | Plaits, Elements, Acid, Juno | La façon de fabriquer le son. Seule la piste 1 a le choix, entre Acid et Juno. |
 | Section visée | PART |  | 16 | inutilisé |  | Ne fait rien depuis l’ordinateur. La machine n’a plus cette page. |
 | Charger section | LOAD |  | 18 | action |  | Ne fait rien depuis l’ordinateur. Pour charger une partie, clique A, B, C ou D dans la barre du haut. Action : Sur la machine seulement, deux crans : charge la section A à D visée (le travail non enregistré est remplacé). Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien. |
-| Enregistrer section | SAVE |  | 19 | action |  | Ne fait rien depuis l’ordinateur. Pour garder ton travail dans une partie, ouvre Morceaux dans la barre du haut. Action : Sur la machine seulement, deux crans : écrit la boucle dans la section A à D visée. Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien. |
+| Enregistrer section | SAVE |  | 19 | action |  | Ne fait rien depuis l’ordinateur. Pour sauver ta boucle dans A à D, ouvre Chanson dans la barre du haut. Action : Sur la machine seulement, deux crans : écrit la boucle dans la section A à D visée. Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien. |
 | Name (inutilisé) | NAME |  | 17 | inutilisé |  | Ne fait rien. |
 | Set moteur (inutilisé) | SET |  | 21 | inutilisé |  | Ne fait rien : le moteur change dès que tu le choisis. |
 
@@ -715,19 +715,19 @@ L'aide au survol des titres et des boutons (« i » : repère affiché à l'écr
 
 - À quoi ça sert : Lance ou arrête les séquences des quatre pistes ensemble.
 - Pour essayer : Pose quelques frappes sur la batterie, puis clique Lecture.
-- Attention : Pendant la lecture, tu ne peux ni charger ni ranger une partie. Arrête-la d’abord.
+- Attention : Pendant la lecture, tu ne peux ni charger ni sauver une boucle. Arrête-la d’abord.
 - Sur la machine : bouton PLAY
 
-### Parties A à D (`parties`, « i »)
+### Boucles A à D (`parties`, « i »)
 
-- À quoi ça sert : Quatre morceaux rangés dans le FM-1. Il les garde même éteint, et sait les jouer l’un après l’autre.
-- Pour essayer : Ouvre Morceaux et range ton travail dans une partie vide.
-- Attention : Charger une partie remplace ton travail en cours. ⌘Z le remet.
+- À quoi ça sert : Quatre boucles sauvées dans le FM-1. Il les garde même éteint.
+- Pour essayer : Ouvre Chanson et sauve ta boucle dans A, B, C ou D.
+- Attention : Charger une boucle remplace la tienne. ⌘Z la remet.
 
-### Morceaux (`morceaux`)
+### Chanson (`morceaux`)
 
-- À quoi ça sert : Tes morceaux gardés sur le Mac, autant que tu veux. Le FM-1, lui, n’en retient que quatre.
-- Pour essayer : Garde celui-ci sous un nom, change tout, puis recharge-le.
+- À quoi ça sert : Tes boucles, leur ordre, et les chansons gardées sur le Mac.
+- Pour essayer : Sauve ta boucle en A, puis ajoute A à la chanson.
 
 ### Enregistrer le son (`wav`)
 
@@ -738,7 +738,7 @@ L'aide au survol des titres et des boutons (« i » : repère affiché à l'écr
 ### Page blanche (`page-blanche`)
 
 - À quoi ça sert : Tout repart comme sur un FM-1 neuf : sons de départ, aucune note, 90 BPM.
-- Pour essayer : Garde d’abord ton travail dans Morceaux si tu veux le retrouver plus tard.
+- Pour essayer : Garde d’abord ta boucle dans Chanson si tu veux la retrouver plus tard.
 - Sur la machine : SAVE > TOOLS > NEW
 
 ### Annuler et rétablir (`annuler`)

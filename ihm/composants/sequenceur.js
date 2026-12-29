@@ -11,7 +11,7 @@ import { ANNULE, COULEURS, borne, canalPiste, dire, egal, feuille, h, menage, no
 import { court, lier } from './bulle.js';
 import { monter as monterBatterie } from './batterie.js';
 import { monter as monterSequence } from './sequence.js';
-import { caseDuPas, grille, heureDe, impulsionA, pasEnCours } from './sequenceur-temps.js';
+import { caseDuPas, grille, heureDe, impulsionA, pasEnCours, debutDeBloc } from './sequenceur-temps.js';
 import { corps as corpsDuPas, creerPrise, niveauDe, pisteDeNote, pisteDuCanal } from './sequenceur-prise.js';
 
 // L'ordre d'un batteur : la grille de haut en bas, les pads de bas en haut et de gauche à droite.
@@ -50,7 +50,8 @@ export function monter(racine, ctx) {
   const notes = notesDe(ctx);
   const sens = [0, 1, 2, 3].map(() => ({ dir: 0, enjambee: 1 }));   // SEQ > PLAY, lu quand la piste est choisie
   let etatPont = null;
-  let horloge = null;              // le dernier événement du pont
+  let horloge = null;              // le dernier événement du pont, ses impulsions comptées depuis le bloc en cours
+  let origine = 0;                 // l'impulsion, depuis START, où ce bloc (chanson, chaîne) a commencé
   let vuJoue = false;              // la machine a confirmé cette lecture
   let reprend = 0;                 // minuterie : la lecture relancée est bien celle que la machine joue
   let perdu = false;               // elle s'est arrêtée de son côté : l'horloge ne dit plus où elle en est
@@ -497,7 +498,8 @@ export function monter(racine, ctx) {
 
   m.ajouter(pont.sur('horloge', (e) => {
     const reprise = e.joue && (!horloge?.joue || e.compte === 0);
-    horloge = e;
+    if (reprise) origine = 0;
+    horloge = { ...e, compte: e.compte - origine };
     if (reprise) {
       vuJoue = false;
       perdu = false;
@@ -514,6 +516,13 @@ export function monter(racine, ctx) {
     ecrireAVenir();                  // STOP : les notes en attente ; tempo changé : on recale
     relancerBoucle();
     dire_etat();
+  }));
+  m.ajouter(karma.sur('bloc', (quand) => {
+    if (!horloge?.joue) return;
+    const debut = debutDeBloc((impulsionA(horloge, quand) + origine) / 24);
+    if (debut === null) return;
+    horloge = { ...horloge, compte: horloge.compte - (debut * 24 - origine) };
+    origine = debut * 24;
   }));
   m.ajouter(pont.sur('etat', (e) => {
     etatPont = e;

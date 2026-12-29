@@ -39,7 +39,8 @@ cd KarMAC
 - **Random** sur chaque piste : un son au hasard mais jouable, essayé d'abord dans un KARMA simulé. La séquence ne bouge pas. Sur la batterie, il prend un autre kit d'usine.
 - **Séquenceur en direct** : trois pistes de synthé et la batterie, des pads, l'enregistrement depuis un clavier MIDI. Glisser une note la déplace, Option en glissant ou ⌘D la duplique, tirer son bord change sa longueur.
 - **Tonalité et gamme** du morceau, avec la transposition si tu veux. **Espace** lance et arrête la lecture.
-- **Morceaux gardés sur le Mac**, autant que tu veux, et une **page blanche** qu'un ⌘Z reprend.
+- **Chansons** : voir ce que contiennent les boucles A à D, les charger, y sauver ta boucle, les vider, régler leur ordre et leur durée à la souris, et garder des chansons entières sur le Mac, autant que tu veux. Une **page blanche** repart de zéro, et un ⌘Z la reprend.
+- **Aide** : huit pages dessinées, une par chose que tu veux faire sur le FM-1 (une deuxième boucle, enchaîner, SONG 1 à 3…), avec les vrais écrans de KARMA.
 - **Enregistrement WAV** : « Ce que je joue » enregistre en direct ; « Piste par piste » joue la séquence une fois par piste et écrit un fichier par piste, plus le mix.
 - **Sauvegardes** dans `~/Music/FM-1/Sauvegardes/`, au format de l'éditeur web de KARMA.
 - **Tempo et son** : une même horloge MIDI pour le FM-1 et ton clavier, et le son USB du FM-1 sur le Mac.
@@ -52,7 +53,9 @@ cd KarMAC
 
 ![Le menu de tonalité et de gamme](docs/captures/tonalite-2560x1280.png)
 
-![Les morceaux gardés sur le Mac](docs/captures/morceaux.png)
+![La fenêtre Chanson](docs/captures/chanson.png)
+
+![La fenêtre d'aide](docs/captures/aide.png)
 
 ![Le panneau d'enregistrement WAV](docs/captures/enregistrement.png)
 
@@ -61,12 +64,12 @@ cd KarMAC
 ## Limites
 
 - **L'appli écrit dans ton synthé** (réglages, séquences, projets, restauration). Sauvegarde d'abord ton FM-1 avec l'éditeur web de KARMA, et utilise-la à tes risques.
-- Essayé sur un vrai FM-1 en KARMA 3.2 : lecture et arrêt, séquenceur (déplacer, dupliquer, annuler), page blanche et retour, morceaux, Random, WAV en direct et piste par piste, tempo.
-- Pas essayé sur la vraie machine : le mode STEMS à 8 canaux, la restauration en mémoire permanente, le bouton de mise à jour de KARMA, la page ACID GEN, les raccourcis et panneaux du menu Fichier, le glisser-déposer de fichiers, le débranchement du câble appli ouverte, Deux câbles (ports MIDI virtuels seulement). L'arpégiateur de mon clavier (MiniLab, Sync = Ext) n'a pas été essayé avec la version actuelle.
+- Essayé sur un vrai FM-1 en KARMA 3.2 : lecture et arrêt, séquenceur (déplacer, dupliquer, annuler), page blanche et retour, boucles gardées sur le Mac, Random, WAV en direct et piste par piste, tempo.
+- Pas essayé sur la vraie machine : la fenêtre Chanson, le mode STEMS à 8 canaux, la restauration en mémoire permanente, le bouton de mise à jour de KARMA, la page ACID GEN, les raccourcis et panneaux du menu Fichier, le glisser-déposer de fichiers, le débranchement du câble appli ouverte, Deux câbles (ports MIDI virtuels seulement). L'arpégiateur de mon clavier (MiniLab, Sync = Ext) n'a pas été essayé avec la version actuelle.
 - Écran de veille de KARMA 3.2 : après une minute sur la page HOME, le FM-1 répond plus lentement à l'USB, et la tête de lecture a alors environ 30 ms de retard. Laisser une autre page affichée devrait l'éviter (lu dans le code, pas essayé).
 - Moteur PLAITS de KARMA : passer au modèle FOLD puis revenir au modèle d'avant plante le simulateur. Je ne l'ai pas essayé sur la machine. Random ne tire jamais FOLD. Signalé à l'auteur : https://github.com/eatyourgreensstudio-dotcom/karma-fm1/issues/6 (correction proposée : https://github.com/eatyourgreensstudio-dotcom/karma-fm1/pull/7).
 - Les nouveautés de KARMA 3.2 (enregistrement d'échantillons, vocodeur, Bluetooth) n'ont pas de commande dans l'appli.
-- Le mode chanson affiche une position fausse.
+- Chansons : le Mac ne peut ni passer le FM-1 en mode SONG (appuie sur HOME, SAVE, OCT−), ni lire SONG 1 à 3. Lancée depuis l'appli, une chanson recommence jusqu'à l'arrêt. La tête de lecture peut être fausse un court instant à chaque changement de boucle. Une chanson n'a qu'un tempo : KARMA garde celui en cours d'une boucle à l'autre, et peut l'écrire dans les boucles qu'il joue. Donne le même tempo à toutes les boucles d'une chanson (KarMAC te prévient quand ils diffèrent).
 
 ## Le simulateur et ses sources
 

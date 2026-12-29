@@ -626,7 +626,7 @@ export async function gestes(nav, srv, verifier) {
     }
   }
 
-  // à sa taille (2560 × 1308) : « Partie », « Garder une version » et les pistes à part en toutes lettres, jamais « +2 »
+  // à sa taille (2560 × 1308) : « Boucle », « Garder une version » et les pistes à part en toutes lettres, jamais « +2 »
   for (const [mode, casque, maj] of [['son sur le Mac', false, ''], ['casque', true, ''], ['son sur le Mac, mise à jour annoncée', false, '&maj=nouvelle']]) {
     const g = await nav.page(2560, 1308);
     await g.aller(adresse(srv.url, maj));
@@ -638,7 +638,7 @@ export async function gestes(nav, srv, verifier) {
       const lu = (s) => [...barre.querySelectorAll(s)].filter(vus).map((e) => e.textContent).join(' ');
       const fin = Math.max(...[...barre.querySelectorAll('.bloc.droite > *')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().right));
       return [lu('.lib-parties'), lu('.sv-sauver .sv-long'), lu('.tn-apart, .tn-apart-court'), Math.round(fin - barre.getBoundingClientRect().right)];`);
-    verifier(`2560x1308, ${mode} : « Partie », « une version », « + 2 pistes à part » à l’écran, rien ne déborde`, vu[0] === 'Partie' && vu[1].trim() === 'une version' && vu[2] === '+ 2 pistes à part' && vu[3] <= 0, JSON.stringify(vu));
+    verifier(`2560x1308, ${mode} : « Boucle », « une version », « + 2 pistes à part » à l’écran, rien ne déborde`, vu[0] === 'Boucle' && vu[1].trim() === 'une version' && vu[2] === '+ 2 pistes à part' && vu[3] <= 0, JSON.stringify(vu));
   }
 
   // « Tonique » et « Gamme » ne nomment qu’une chose : la piste ; l’acid et la suite d’accords disent ce qu’ils règlent

@@ -262,7 +262,7 @@ try {
     titres: ['sequence', 'clavier', 'ecran'].filter((id) => !document.querySelector(`[data-module="${id}"]`)),
   }));
   verifier('plus de bande d’aide', !pied.bande, JSON.stringify(pied.bande));
-  verifier(`une ligne fine : gestes et interrupteur (${Math.round(pied.h)} px)`, pied.enfants.join() === 'gestes,aide-bulles' && pied.h <= pied.rem, JSON.stringify([pied.enfants, pied.h, pied.rem]));
+  verifier(`une ligne fine : gestes, interrupteur et Aide (${Math.round(pied.h)} px)`, pied.enfants.join() === 'gestes,aide-bulles,ai-bouton' && pied.h <= pied.rem, JSON.stringify([pied.enfants, pied.h, pied.rem]));
   verifier(`boutons et potards de la machine : une bulle chacun (${pied.potards.length})`, pied.potards.length > 10 && pied.potards.every(Boolean));
   verifier('motifs du Slicer : une bulle', pied.slicer.every(Boolean), JSON.stringify(pied.slicer));
   verifier('grille, clavier, écran : la bulle de leur titre', !pied.titres.length, pied.titres.join());

@@ -157,7 +157,7 @@ export class ErreurSauvegarde extends Error {
 const ORDRE_RESTAURATION = [6, 7, 8, 9, 10, 2, 3, 4, 5, 0, 1];
 const ECHANTILLONS = [32, 33, 34, 35];
 export const nomObjet = (id) => ({
-  0: 'Projet en cours', 1: 'Réglages de la machine', 2: 'Projet 1', 3: 'Projet 2', 4: 'Projet 3', 5: 'Projet 4',
+  0: 'Ta boucle', 1: 'Réglages de la machine', 2: 'Boucle A', 3: 'Boucle B', 4: 'Boucle C', 5: 'Boucle D',
   6: 'Sons utilisateur 1 à 16', 7: 'Sons utilisateur 17 à 32', 8: 'Banque FM6 (ancienne)', 9: 'Kits de batterie HEX',
   10: 'Réglages MIDI', 32: 'Échantillons USR1', 33: 'Échantillons USR2', 34: 'Échantillons USR3', 35: 'Échantillons USR4',
 }[id] ?? `Objet ${id}`);
@@ -298,7 +298,8 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 // Écrit les objets d'une sauvegarde. -> {ecrits:[id], ignores:[id]}. Les échantillons ne sont jamais touchés.
 // avantTravail() : appelé juste avant que le projet en cours soit remplacé, ses octets étant déjà dans la machine.
-export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progres = () => {}, avantTravail } = {}) {
+// avantValider() : appelé juste avant que chaque objet soit validé.
+export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progres = () => {}, avantTravail, avantValider } = {}) {
   const m = lireSauvegarde(sauvegarde);                       // tout contrôlé avant la première écriture
   if (await joue(sysex)) throw new ErreurSauvegarde('lecture-en-cours', 'Arrête la séquence avant de restaurer.');
   // Comme l'éditeur officiel : une sauvegarde sans objet 10 avait les réglages MIDI d'origine.
@@ -332,7 +333,7 @@ export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progr
       rc = await ecrire(id, d);
       if ((rc === 1 || rc === 5) && id >= 8) break;
       if (!rc && id === 0 && !essai && avantTravail) { await avantTravail(); await pause(60); }
-      if (!rc) rc = (await sysex(CMD.BK_PUT, [2, id], flash))[2];
+      if (!rc) { await avantValider?.(); rc = (await sysex(CMD.BK_PUT, [2, id], flash))[2]; }
       if (rc !== 3 || await joue(sysex)) break;
       await pause(100 * (essai + 1));
     }
@@ -449,6 +450,7 @@ export class Karma {
   #enVol = null;                // clé de l'écriture partie, sans réponse encore
   #tour = 0;                    // compte les écritures finies
   #finies = new Map();          // clé -> #tour de sa dernière écriture finie
+  #blocs = false;               // un bloc de chanson ou de chaîne a été vu depuis le départ de la lecture
   #global = -1e9;               // heure de la dernière écriture d'un global qui vaut pour la piste choisie
   #occupe = false;
   #ailleurs = null;             // la piste que la machine montre le temps d'un bloc, quand ce n'est pas la choisie
@@ -483,6 +485,11 @@ export class Karma {
       generateurs: [null, null, null],       // GEN de chaque synthé, vu la dernière fois que sa piste était choisie ; null : jamais
       transport: { joue: false, bpm: 0 },
       surcharge: null,                       // voir creerSurcharge
+      // La boucle en cours a été remplacée pendant la lecture (chanson ou enchaînement) : ce n'est plus « ta boucle »,
+      // jusqu'à l'arrêt. `enchainements` les compte, pour qui veut savoir s'il y en a eu un entre deux instants.
+      enchaine: false, enchainements: 0,
+      // Le FM-1 jouait déjà à la connexion : ce qui s'y lit n'est pas sûr d'être ta boucle, jusqu'au premier arrêt.
+      douteux: false,
       pistes: [], globaux: [],
       desc: { communs: [], globaux: [], moteurs: {} },
       sons: {}, projets: [false, false, false, false],
@@ -737,7 +744,12 @@ export class Karma {
     this.#couper();
     const session = this.#session;
     const etat = this.#etatVide();
+    const { enchainements, enchaine, douteux } = this.etat;
+    etat.enchainements = enchainements;
+    this.#blocs = false;
     this.etat = etat;
+    // ce que la connexion d'avant retenait ne vaut plus : la suite le redira
+    if (enchaine || douteux) this.#emettre('enchaine', false);
     const progres = (etape, fait, total) => this.#emettre('progres', { etape, fait, total });
     progres('machine', 0, 1);
 
@@ -755,6 +767,7 @@ export class Karma {
     etat.connecte = true;
     this.#dejaConnecte = true;
     await this.#demander(CMD.WATCH, [3]);
+    etat.douteux = await joue(this.sysex);
 
     await this.#lirePistes();
     for (let id = 0; id < pE0; id++) etat.desc.communs[id] = await this.#lireDesc(0, id);
@@ -1018,10 +1031,42 @@ export class Karma {
         for (const k of await this.#lireAnnexes(piste, false)) this.#change('pas', { piste, id: k });
       }, true);
     } else if (cmd === CMD.RELOAD) {
-      if ((octets[2] ?? etat.selection) !== etat.selection) this.#quitterPiste();
+      const dit = { quand: Date.now(), memePiste: (octets[2] ?? etat.selection) === etat.selection };
+      if (!dit.memePiste) this.#quitterPiste();
       etat.selection = octets[2] ?? etat.selection;
-      this.#differer('relire', 60, () => this.relire());
+      this.#differer('relire', 60, () => this.#relireEtJuger(dit));
     }
+  }
+
+  /* KARMA ne dit pas qu'il enchaîne : il demande de tout relire. Au moins deux pistes changées (pas ou son) pendant la
+     lecture : une autre boucle a pris la place ; une seule, c'est une retouche (deux boucles qui ne diffèrent que sur une
+     piste passent sans être vues : sans danger, le reste est identique et la copie juste suit à l'arrêt).
+     'bloc' : un bloc vient de repartir au premier pas, à `quand`, ce que la tête de lecture suit sans attendre `enchaine`.
+     Une retouche à la main ne touche que la piste choisie : une autre piste changée seule est un bloc. Après un premier
+     bloc, tout message qui ne change pas de piste choisie en est un (la même boucle deux fois de suite). */
+  async #relireEtJuger({ quand, memePiste }) {
+    const photo = () => this.etat.pistes.map((p) => [JSON.stringify(p.pas), JSON.stringify([p.moteur, p.preset, p.params])]);
+    const avant = photo();
+    await this.relire();
+    const apres = photo();
+    const changees = apres.flatMap((p, i) => (p[0] === avant[i]?.[0] && p[1] === avant[i]?.[1] ? [] : [i]));
+    const autre = changees.length >= 2;
+    const bloc = autre || (changees.length === 1 && changees[0] !== this.etat.selection) || (this.#blocs && memePiste);
+    if (!bloc || !await joue(this.sysex)) return;
+    this.#blocs = true;
+    if (autre) {
+      this.etat.enchaine = true;
+      this.etat.enchainements++;
+      this.#emettre('enchaine', true);
+    }
+    this.#emettre('bloc', quand);
+  }
+
+  // Lève si ce qu'on lirait comme « ta boucle » ne l'est pas, ou a changé depuis `depuis` (etat.enchainements).
+  verifierTaBoucle(depuis = this.etat.enchainements) {
+    if (!this.etat.enchaine && !this.etat.douteux && this.etat.enchainements === depuis) return;
+    throw new ErreurSauvegarde('lecture-en-cours', this.etat.douteux ? 'Le FM-1 jouait à l’ouverture : arrête la lecture, puis recommence.'
+      : 'La boucle a changé sur le FM-1 en pleine lecture : arrête-la, puis recommence.');
   }
 
   #recevoirParam(piste, id, valeur) {
@@ -1073,6 +1118,11 @@ export class Karma {
           this.etat.cpu = lireU35(a, 25) / 256;
           signaler(surcharge(depart + trajet / 2, a, this.#parLeMac));
           this.#emettre('stat', { joue: joueMaintenant, bpm, ms: lireU35(a, 0), quand: depart + trajet / 2, trajet });
+          if (!joueMaintenant) this.#blocs = false;
+          if (!joueMaintenant && (this.etat.enchaine || this.etat.douteux)) {
+            this.etat.enchaine = this.etat.douteux = false;
+            this.#emettre('enchaine', false);
+          }
           if (transport.joue !== joueMaintenant || transport.bpm !== bpm) {
             this.etat.transport = { joue: joueMaintenant, bpm };
             this.#change('transport', { valeur: this.etat.transport });
@@ -1392,9 +1442,9 @@ export class Karma {
     return suite;
   }
 
-  // Les objets de la mémoire ({id, len, crc, data}), tous ou ceux de la liste.
-  lireObjets({ objets, progres } = {}) {
-    const lire = () => lireObjets(this.sysex, { objets, progres });
+  // Les objets de la mémoire ({id, len, crc, data}), tous ou ceux de la liste. `connus` : voir lireObjets.
+  lireObjets({ objets, progres, connus } = {}) {
+    const lire = () => lireObjets(this.sysex, { objets, progres, connus });
     return this.#exclusif(() => lire().catch((e) => { if (e.code === 'change' || e.code === 'lecture') return lire(); throw e; }));
   }
 
@@ -1425,8 +1475,12 @@ export class Karma {
   // Au format de l'éditeur officiel, plus le champ fm1 {nom, note, automatique}.
   async sauvegardeComplete(progres, fm1 = {}) {
     this.#pret();
+    const depuis = this.etat.enchainements;
     await this.vider();
+    this.verifierTaBoucle(depuis);
     const objects = await this.lireObjets({ progres });
+    await this.vider();
+    this.verifierTaBoucle(depuis);
     const sauvegarde = {
       format: 'sloop-backup', version: 1, firmware: this.etat.machine.version, date: new Date().toISOString(),
       objects, fm1: { nom: '', note: '', automatique: false, ...fm1 },
@@ -1471,8 +1525,14 @@ export class Karma {
     if (await joue(this.sysex)) throw new ErreurSauvegarde('lecture-en-cours', 'Arrête la séquence avant de restaurer.');
     if (avant) await avant(await this.sauvegardeComplete(undefined, { nom: 'Avant restauration', automatique: true }));
     const garder = !branchement && (!objets || objets.includes(1) || objets.includes(10));
-    if (garder) await this.#lireGlobaux();
-    const gardes = garder ? GLOBAUX_BRANCHEMENT.map((id) => [id, this.etat.globaux[id]]) : [];
+    // L'ordre de la chanson seul (objet 1) : OUT (12) est gardé aussi, et les valeurs sont lues juste avant la validation.
+    const ordreSeul = objets?.join() === '1';
+    let gardes = [];
+    const retenir = async () => {
+      await this.#lireGlobaux();
+      gardes = (ordreSeul ? [12, ...GLOBAUX_BRANCHEMENT] : GLOBAUX_BRANCHEMENT).map((id) => [id, this.etat.globaux[id]]);
+    };
+    if (garder && !ordreSeul) await retenir();
     const conserves = [];
     let nonVerifie = false;
     let bilan;
@@ -1481,7 +1541,9 @@ export class Karma {
     const occupe = async (args) => { if (!avant) await this.#pont.appeler?.('occupe', args)?.catch?.(() => {}); };
     await occupe({ oui: true, texte });
     try {
-      bilan = await this.#exclusif(() => restaurerObjets(this.sysex, sauvegarde, { objets, progres, avantTravail: () => this.#detacher() }));
+      bilan = await this.#exclusif(() => restaurerObjets(this.sysex, sauvegarde, {
+        objets, progres, avantTravail: () => this.#detacher(), ...(garder && ordreSeul && { avantValider: retenir }),
+      }));
     } finally {
       // Même après un échec : les objets 1 et 10 ont pu être écrits.
       try {
@@ -1493,7 +1555,7 @@ export class Karma {
             conserves.push(id);
           }
         }
-        await this.relire();
+        await this.relire({ pas: objets?.join() !== '1' });     // l’ordre de la chanson seul : aucun pas ne change
       } catch (erreur) {
         nonVerifie = gardes.length > 0;
         this.#emettre('erreur', { erreur });

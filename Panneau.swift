@@ -379,9 +379,9 @@ final class Fichiers {
         }
     }
 
-    /// Un son, un morceau : leur suite dit ce que c'est, même dans le Finder. Tout le reste finit en « .json ».
+    /// Un son, une chanson, une boucle : leur suite dit ce que c'est, même dans le Finder. Tout le reste finit en « .json ».
     private func suite(_ nom: String) -> String {
-        [".fm1son.json", ".fm1morceau.json"].first { nom.lowercased().hasSuffix($0) } ?? ".json"
+        [".fm1son.json", ".fm1chanson.json", ".fm1morceau.json"].first { nom.lowercased().hasSuffix($0) } ?? ".json"
     }
 
     func nettoyer(_ nom: String) -> String {
@@ -459,10 +459,11 @@ final class Fichiers {
         let d = (try? Data(contentsOf: u)).flatMap(objet), fm1 = d?["fm1"] as? [String: Any]
         let nom = u.lastPathComponent, format = d?["format"] as? String
         let f: [String: Any] = [
-            "nom": nom, "titre": fm1?["nom"] as? String ?? (format == "fm1-morceau" ? d?["nom"] as? String : nil) ?? coupe(nom).0, "note": fm1?["note"] as? String ?? "",
+            "nom": nom, "titre": fm1?["nom"] as? String ?? (format == "fm1-morceau" || format == "fm1-chanson" ? d?["nom"] as? String : nil) ?? coupe(nom).0, "note": fm1?["note"] as? String ?? "",
             "date": d?["date"] as? String ?? iso.string(from: date), "firmware": d?["firmware"] as? String ?? "",
             "auto": fm1?["automatique"] as? Bool ?? false, "taille": taille,
             "type": nom.hasSuffix(".fm1son.json") || format == "fm1-son" ? "son"
+                : nom.hasSuffix(".fm1chanson.json") || format == "fm1-chanson" ? "chanson"
                 : nom.hasSuffix(".fm1morceau.json") || format == "fm1-morceau" ? "morceau"
                 : format == "sloop-backup" ? "sauvegarde" : "autre"]
         lus[u.path] = (date, taille, f)
@@ -487,13 +488,12 @@ final class Fichiers {
         else { throw Panne(message: "nouveau nom manquant") }
         var nom = nettoyer(voulu)
         nom = coupe(nom).0 + suite(avant.lastPathComponent)
-        if nom == avant.lastPathComponent { return ["nom": nom] }
         // Même nom à la casse près : le fichier lui-même, pas un voisin.
         let apres = nom.lowercased() == avant.lastPathComponent.lowercased() ? dossier.appendingPathComponent(nom) : libre(nom)
-        try gestion.moveItem(at: avant, to: apres)
-        // Le titre affiché suit le nom du fichier.
+        if nom != avant.lastPathComponent { try gestion.moveItem(at: avant, to: apres) }
+        // Le titre affiché suit le nom du fichier, même quand seul le titre était à refaire (un import du même titre).
         let titre = coupe(apres.lastPathComponent).0
-        if var d = objet(try Data(contentsOf: apres)), d["fm1"] is [String: Any] || d["format"] as? String == "fm1-morceau" {
+        if var d = objet(try Data(contentsOf: apres)), d["fm1"] is [String: Any] || ["fm1-morceau", "fm1-chanson"].contains(d["format"] as? String ?? "") {
             if var fm1 = d["fm1"] as? [String: Any] { fm1["nom"] = titre; d["fm1"] = fm1 } else { d["nom"] = titre }
             try JSONSerialization.data(withJSONObject: d, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
                 .write(to: apres, options: .atomic)
@@ -537,8 +537,8 @@ final class Fichiers {
             do {
                 var d = try Data(contentsOf: u)
                 guard d.count < 20_000_000, var o = objet(d), var s = String(data: d, encoding: .utf8),
-                      ["sloop-backup", "fm1-son", "fm1-morceau"].contains(o["format"] as? String ?? "") || u.lastPathComponent.hasSuffix(".fm1son.json")
-                else { throw Panne(message: "Ce fichier n'est ni une sauvegarde, ni un morceau, ni un son du FM-1.") }
+                      ["sloop-backup", "fm1-son", "fm1-morceau", "fm1-chanson"].contains(o["format"] as? String ?? "") || u.lastPathComponent.hasSuffix(".fm1son.json")
+                else { throw Panne(message: "Ce fichier n'est ni une sauvegarde, ni une chanson, ni une boucle, ni un son du FM-1.") }
                 // Comme au dépôt par glisser (sauvegardes.js) : venue d'ailleurs, une copie automatique devient une version
                 // gardée, sinon le tri des automatiques la réécrit ou la jette.
                 if let fm1 = o["fm1"] as? [String: Any], fm1["automatique"] as? Bool == true {
@@ -596,5 +596,17 @@ func menus() -> NSMenu {
     menu("Présentation", [("Plein écran", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
     menu("Fenêtre", [("Réduire", #selector(NSWindow.performMiniaturize(_:)), "m", .command),
                      ("Fermer", #selector(NSWindow.performClose(_:)), "w", .command)])
+    // Aide : la page montre la page demandée (composants/aide.js).
+    let aide = NSMenuItem(), fiches = NSMenu(title: "Aide")
+    for (titre, action, touche) in [("Aide KarMAC", "aide", "?"), ("", "", ""),
+                                    ("Une chanson", "aide:chanson", ""), ("Huit touches", "aide:touches", ""),
+                                    ("Une deuxième boucle", "aide:deuxieme", ""), ("Revenir", "aide:revenir", ""),
+                                    ("Enchaîner", "aide:enchainer", ""), ("SONG 1 à 3", "aide:songs", ""),
+                                    ("Une autre chanson", "aide:autre", ""), ("L’écran dit…", "aide:ecran", "")] {
+        if action.isEmpty { fiches.addItem(.separator()); continue }
+        fiches.addItem(withTitle: titre, action: #selector(Appli.menuFichier(_:)), keyEquivalent: touche).representedObject = action
+    }
+    aide.submenu = fiches; barre.addItem(aide)
+    NSApp.helpMenu = fiches
     return barre
 }

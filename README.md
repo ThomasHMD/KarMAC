@@ -39,7 +39,8 @@ cd KarMAC
 - **Random** on each track: a random but playable sound, tried first in a simulated KARMA. The sequence does not move. On the drums it picks another factory kit.
 - **Live sequencer**: three synth tracks and drums, pads, recording from a MIDI keyboard. Drag a note to move it, Option-drag or ⌘D to duplicate it, pull its edge to change its length.
 - **Key and scale** of the song, with optional transposition. **Space** starts and stops playback.
-- **Songs kept on the Mac** ("Morceaux"), as many as you want, and a **blank page** ("Page blanche") that one ⌘Z takes back.
+- **Songs** ("Chanson"): see what loops A to D contain, load, store or empty them, set their order and length with the mouse, and keep whole songs on the Mac, as many as you want. A **blank page** ("Page blanche") starts over, and one ⌘Z takes it back.
+- **Help** ("Aide"): eight illustrated pages, one per thing you want to do on the FM-1 (a second loop, a chain, SONG 1 to 3…), with KARMA's own screens.
 - **WAV recording**: "Ce que je joue" records live; "Piste par piste" plays the sequence once per track and writes one file per track plus the mix.
 - **Backups** in `~/Music/FM-1/Sauvegardes/`, in the format of the KARMA web editor.
 - **Tempo and sound**: one MIDI clock for the FM-1 and your keyboard, and the FM-1's USB audio on the Mac.
@@ -52,7 +53,9 @@ cd KarMAC
 
 ![The key and scale menu](docs/captures/tonalite-2560x1280.png)
 
-![Songs kept on the Mac](docs/captures/morceaux.png)
+![The song window](docs/captures/chanson.png)
+
+![The help window](docs/captures/aide.png)
 
 ![The WAV recording panel](docs/captures/enregistrement.png)
 
@@ -61,12 +64,12 @@ cd KarMAC
 ## Limits
 
 - **The app writes to your synth** (settings, sequences, projects, restore). Back up your FM-1 with the KARMA web editor first, and use it at your own risk.
-- Tried on a real FM-1 with KARMA 3.2: play and stop, sequencer (move, duplicate, undo), blank page and back, songs, Random, WAV live and track by track, tempo.
-- Not tried on the real machine: the 8-channel STEMS mode, restoring to permanent memory, the KARMA update button, the ACID GEN page, the File menu shortcuts and panels, drag and drop of files, unplugging the cable while the app is open, Two cables (virtual MIDI ports only). My keyboard's arpeggiator (MiniLab, Sync = Ext) has not been tried with the current version.
+- Tried on a real FM-1 with KARMA 3.2: play and stop, sequencer (move, duplicate, undo), blank page and back, loops kept on the Mac, Random, WAV live and track by track, tempo.
+- Not tried on the real machine: the song window, the 8-channel STEMS mode, restoring to permanent memory, the KARMA update button, the ACID GEN page, the File menu shortcuts and panels, drag and drop of files, unplugging the cable while the app is open, Two cables (virtual MIDI ports only). My keyboard's arpeggiator (MiniLab, Sync = Ext) has not been tried with the current version.
 - KARMA 3.2 screen saver: after one minute on the HOME page, the FM-1 answers more slowly over USB, and the playhead is then about 30 ms late. Leaving another page displayed should avoid it (read in the code, not tried).
 - KARMA's PLAITS engine: going to the FOLD model and back to the previous one crashes the simulator. I have not tried it on the machine. Random never picks FOLD. Reported to the author: https://github.com/eatyourgreensstudio-dotcom/karma-fm1/issues/6 (proposed fix: https://github.com/eatyourgreensstudio-dotcom/karma-fm1/pull/7).
 - The new things of KARMA 3.2 (sample recording, vocoder, Bluetooth) have no controls in the app.
-- Song mode shows a wrong position.
+- Songs: the Mac cannot switch the FM-1 to SONG mode (press HOME, SAVE, OCT−) nor read SONG 1 to 3. Started from the app, a song starts over until you stop it. The playhead can be wrong for a moment at each loop change. A song has one tempo: KARMA keeps the current one from loop to loop, and may write it into the loops it plays. Give all the loops of a song the same tempo (KarMAC warns you when they differ).
 
 ## The simulator and its sources
 

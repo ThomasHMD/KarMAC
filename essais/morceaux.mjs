@@ -56,10 +56,11 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
     await k.reglerGlobal(0, 60 + x);
     await k.vider();
   }, d);
+  // « Garder ta boucle » : Entrée, elle, garde la chanson entière (essayée plus bas).
   const garder = async (nom) => {
     await ouvrir();
-    await page.eval((n) => { const c = document.querySelector('.mx-champ'); c.value = n; c.focus(); }, nom);
-    await page.frapper('Enter', { texte: '\r' });
+    await page.eval((n) => { document.querySelector('.mx-champ').value = n; }, nom);
+    await page.clic('.mx-garder-boucle');
     await attendre(120);
     await repos();
   };
@@ -84,23 +85,35 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   titre('garder');
   const m0 = await objets();
   await ouvrir();
-  verifier(await page.eval(() => document.activeElement === document.querySelector('.mx-champ') && document.querySelector('.mx-champ').value === 'Morceau 1'), 'le menu s’ouvre sur le nom proposé');
+  verifier(await page.eval(() => document.activeElement === document.querySelector('.mx-champ') && document.querySelector('.mx-champ').value === 'Chanson 1'), 'la popup s’ouvre sur le nom proposé');
   await page.eval(async () => { await window.fm1.ctx.karma.reglerGlobal(84, 77); await window.fm1.ctx.karma.reglerGlobal(100, 41); });
   await calme(600);
   const travail = (await objets())[0];
   const reglages = duMorceau(await vues());
   await garder('Nuit');
-  verifier(await attendreMessage('« Nuit » est gardé sur le Mac'), `gardé, et dit (${await message()})`);
+  verifier(await attendreMessage('« Nuit » est gardée sur le Mac'), `gardé, et dit (${await message()})`);
   const f1 = (await fichiers()).find((f) => f.type === 'morceau');
   const c1 = f1 && await page.eval((n) => window.fm1.ctx.pont.appeler('fichiers.lire', { nom: n }), f1.nom);
   verifier(f1?.nom === 'Nuit.fm1morceau.json' && egal(Object.keys(c1), ['format', 'version', 'firmware', 'nom', 'date', 'objet', 'globaux']) && c1.format === 'fm1-morceau', `fichier au format prévu (${f1?.nom})`);
   verifier(`${c1.objet.len}:${c1.objet.crc}` === travail, 'il contient le travail en cours, octet pour octet');
   verifier([...Object.values(c1.globaux.communs), ...c1.globaux.pistes.flatMap((p) => Object.values(p))].join(' ') === reglages && c1.globaux.communs[84] === 77 && c1.globaux.pistes[0][100] === 41, 'et les réglages que le projet ne contient pas');
   verifier(egal(await objets(), { ...m0, 0: travail }), 'garder n’écrit rien dans le FM-1');
-  verifier(await page.eval(() => document.activeElement?.matches('.mx-charger') && document.querySelector('.mx-liste li.recu b').textContent === 'Nuit'), 'le morceau gardé est montré, clavier sur « Charger »');
+  verifier(await page.eval(() => document.activeElement?.matches('.mx-charger') && document.querySelector('.mx-liste li.recu b').textContent === 'Nuit'), 'la boucle gardée est montrée, clavier sur « Charger »');
   verifier(await page.eval(() => /\d{4}, \d\d:\d\d/.test(document.querySelector('.mx-infos small').textContent) && document.querySelector('.mx-sons').textContent.split(' · ').length === 3 && !/inconnu/.test(document.querySelector('.mx-sons').textContent)), 'la ligne dit la date et les trois sons');
+  // le même nom : on met à jour, après une question ; un autre nom garde les deux
+  await page.eval(() => { document.querySelector('.mx-champ').value = 'nuit'; });
+  await page.clic('.mx-garder-boucle');
+  const memeNom = await question();
+  verifier(memeNom.titre === 'Remplacer « Nuit » ?' && /Corbeille du Mac/.test(memeNom.texte) && memeNom.focus === 'Annuler', `même nom, à la casse près : question (${JSON.stringify(memeNom)})`);
+  await repondre('non'); await repos();
+  verifier((await fichiers()).filter((f) => f.type === 'morceau').length === 1 && (await fichiers()).find((f) => f.type === 'morceau').date === f1.date, 'non : rien n’a bougé');
+  await page.clic('.mx-garder-boucle'); await question(); await repondre('oui'); await repos();
+  const refaite = (await fichiers()).filter((f) => f.type === 'morceau');
+  verifier(refaite.length === 1 && refaite[0].nom === 'Nuit.fm1morceau.json' && refaite[0].date > f1.date, `oui : un seul fichier, à jour (${JSON.stringify(refaite.map((f) => f.nom))})`);
   await garder('Nuit');
-  verifier((await fichiers()).filter((f) => f.type === 'morceau').map((f) => f.titre).toSorted().join() === 'Nuit,Nuit 2', 'même nom : « Nuit 2 », l’autre n’est pas écrasé');
+  await repondre('non'); await repos();
+  await garder('Nuit 2');
+  verifier((await fichiers()).filter((f) => f.type === 'morceau').map((f) => f.titre).toSorted().join() === 'Nuit,Nuit 2', 'un autre nom : les deux sont gardées');
   await page.clic(`${await ligne('Nuit 2')} .mx-renommer`);
   await attendre(150);
   await page.frapper('Escape');
@@ -138,7 +151,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await ouvrir();
   await page.clic(`${await ligne('Nuit')} .mx-charger`);
   const q = await question();
-  verifier(q.titre === 'Charger « Nuit » ?' && q.focus === 'Annuler' && /remplace le travail en cours/.test(q.texte), `question courte, clavier sur « Annuler » (${JSON.stringify(q)})`);
+  verifier(q.titre === 'Charger « Nuit » ?' && q.focus === 'Annuler' && /remplace ta boucle/.test(q.texte), `question courte, clavier sur « Annuler » (${JSON.stringify(q)})`);
   await page.frapper('Escape');
   await attendre(300);
   verifier(egal(await objets(), autre) && await page.eval(() => document.querySelector('.mx-menu').matches(':popover-open') && document.activeElement?.matches('.mx-charger')), 'Échap : rien ne change, on revient au menu');
@@ -146,7 +159,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await question();
   await repondre('oui');
   await repos();
-  verifier(await attendreMessage('« Nuit » est chargé\\.'), `chargé, et dit (${await message()})`);
+  verifier(await attendreMessage('« Nuit » est chargée\\.'), `chargé, et dit (${await message()})`);
   const charge = await objets();
   verifier(charge[0] === travail, `travail en cours identique au morceau, octet pour octet (${charge[0]} / ${travail})`);
   verifier(duMorceau(await vues()) === reglages, 'réglages hors projet identiques, générateur de la piste 2 éteint');
@@ -175,13 +188,13 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   const enC = await objets();
   verifier(enC[4] === avantC[0], 'C contient le morceau, octet pour octet');
   verifier([0, 1, 2, 3, 5, 6, 7, 9].every((id) => enC[id] === avantC[id]) && duMorceau(await vues()) === autresReglages, 'le travail en cours et le reste n’ont pas bougé');
-  verifier(/est dans la partie C\. Une partie du FM-1 ne retient pas les générateurs/.test(await message()), `le générateur perdu est dit (${await message()})`);
+  verifier(/est dans la boucle C\. Une boucle du FM-1 ne retient pas les générateurs/.test(await message()), `le générateur perdu est dit (${await message()})`);
   verifier(await page.eval(() => document.querySelector('.mx-menu').matches(':popover-open')), 'le menu reste ouvert');
   await ouvrir();
   await oublierMessages();
   await page.clic(`${await ligne('Nuit')} [data-partie="3"]`);
   const qc = await question();
-  verifier(qc.titre === 'Remplacer la partie C ?' && qc.focus === 'Annuler', 'partie occupée : une question');
+  verifier(qc.titre === 'Remplacer la boucle C ?' && qc.focus === 'Annuler', 'partie occupée : une question');
   await repondre('oui');
   await repos();
   verifier((await objets())[4] === travail && !/générateurs/.test(await message()), 'écrasée par l’autre morceau');
@@ -197,7 +210,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await attendre(100);
   if (await page.eval(() => document.querySelector('dialog.confirmation[open]:not(.mx-attente)') !== null)) await repondre('oui');
   await repos();
-  verifier((await objets())[5] === avantC[0], 'le travail en cours rangé en D');
+  verifier((await objets())[5] === avantC[0], 'le travail en cours sauvé en D');
   await fermer();
 
   /* ---- page blanche ---- */
@@ -240,7 +253,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await espionner();
   await page.clic('.mx-vider');
   const qv = await question();
-  verifier(qv.focus === 'Annuler' && /parties A à D, tes morceaux.*réglages du FM-1 ne bougent pas/.test(qv.texte), `une phrase dit ce qui reste (${qv.texte})`);
+  verifier(qv.focus === 'Annuler' && /boucles A à D, ce que tu as gardé.*réglages du FM-1 ne bougent pas/.test(qv.texte), `une phrase dit ce qui reste (${qv.texte})`);
   await page.frapper('Enter', { texte: '\r' });
   await attendre(300);
   verifier(egal(await objets(), sale), 'Entrée tout de suite : l’action sans danger, rien ne change');
@@ -390,7 +403,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await page.clic('.btn.lecture');
   await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue === true, 5000);
   await ouvrir();
-  verifier(await page.eval(() => !document.querySelector('.mx-menu [disabled], .mx-menu [aria-disabled="true"], .mx-vider[aria-disabled="true"], .parties .btn:not(.vide)[aria-disabled="true"], .parties [disabled]')), 'aucun bouton grisé');
+  verifier(await page.eval(() => !document.querySelector('.mx-liste [aria-disabled="true"], .ch-cartes [aria-disabled="true"], .mx-garder [aria-disabled="true"], .mx-vider[aria-disabled="true"], .parties .btn:not(.vide)[aria-disabled="true"], .parties [disabled]')), 'en lecture, seule la bande de l’ordre est grisée');
   await page.clic(`${await ligne('À 124')} .mx-charger`);
   const ql = await question();
   verifier(ql.titre === 'Le FM-1 joue. L’arrêter et charger « À 124 » ?' && ql.ok === 'Arrêter et charger', `une seule question (${JSON.stringify(ql)})`);
@@ -405,18 +418,18 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await repos();
   const [, crcCharge] = (await objets())[0].split(':');
   verifier(!await page.eval(() => window.fm1.ctx.karma.etat.transport.joue) && await sansQuestion(), 'arrêté tout seul, sans autre question');
-  verifier(await attendreMessage('« À 124 » est chargé\\.') && Number(crcCharge) === attendu, `puis chargé (${crcCharge} / ${attendu})`);
+  verifier(await attendreMessage('« À 124 » est chargée\\.') && Number(crcCharge) === attendu, `puis chargé (${crcCharge} / ${attendu})`);
   await page.clic('.btn.lecture');
   await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue === true, 5000);
   const demanderGarde = async (nom) => {
     await ouvrir();
-    await page.eval((n) => { const c = document.querySelector('.mx-champ'); c.value = n; c.focus(); }, nom);
-    await page.frapper('Enter', { texte: '\r' });
+    await page.eval((n) => { document.querySelector('.mx-champ').value = n; }, nom);
+    await page.clic('.mx-garder-boucle');
     await attendre(150);
   };
   await demanderGarde('Pris en jouant');
   const qg = await question();
-  verifier(qg.titre === 'Le FM-1 joue. L’arrêter et garder ce morceau ?' && qg.ok === 'Arrêter et garder', `garder en jouant : la question (${JSON.stringify(qg)})`);
+  verifier(qg.titre === 'Le FM-1 joue. L’arrêter et garder ta boucle ?' && qg.ok === 'Arrêter et garder', `garder en jouant : la question (${JSON.stringify(qg)})`);
   await repondre('oui');
   await attendre(300);
   await repos();
@@ -430,11 +443,16 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await page.clic('.btn.lecture');
   await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue === true, 5000);
   await fermer();
+  await oublierMessages();
+  if (await page.eval(() => Boolean(document.querySelector('.parties .btn.vide')))) {
+    await page.clic('.parties .btn.vide');
+    verifier(await sansQuestion() && /est vide/.test(await message()) && await page.eval(() => window.fm1.ctx.karma.etat.transport.joue), `place vide en lecture : dit, rien n’est arrêté (${await message()})`);
+  } else verifier(false, 'pas de place vide à essayer');
   await page.clic('.parties .btn:first-child');
   const qa = await question();
-  verifier(/^Le FM-1 joue\. L’arrêter et charger la partie A \?$/.test(qa.titre), `partie A : même question (${qa.titre})`);
+  verifier(/^Le FM-1 joue\. L’arrêter et charger la boucle A \?$/.test(qa.titre), `partie A : même question (${qa.titre})`);
   await repondre('oui');
-  verifier(await attendreMessage('Partie A chargée') && !await page.eval(() => window.fm1.ctx.karma.etat.transport.joue), 'arrêtée, puis chargée');
+  verifier(await attendreMessage('Boucle A chargée') && !await page.eval(() => window.fm1.ctx.karma.etat.transport.joue), 'arrêtée, puis chargée');
   await calme(600);
   await page.eval(() => window.fm1.ctx.pont.appeler('tempo.synchro', { synchro: false }));
   await calme(300);
@@ -457,7 +475,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   abime.objet.data = `${abime.objet.data.slice(0, 400)}${abime.objet.data[400] === 'A' ? 'B' : 'A'}${abime.objet.data.slice(401)}`;
   await refuse('abime.fm1morceau.json', abime, 'Ce fichier est abîmé', 'projet abîmé');
   await refuse('tronque.fm1morceau.json', JSON.stringify(modele).slice(0, 900), 'abîmé', 'fichier coupé');
-  await refuse('photo.json', { format: 'photo', version: 1 }, 'ni une sauvegarde, ni un morceau, ni un son', 'autre type');
+  await refuse('photo.json', { format: 'photo', version: 1 }, 'ni une sauvegarde, ni une chanson, ni une boucle, ni un son', 'autre type');
   await refuse('demain.fm1morceau.json', { ...modele, version: 2 }, 'autre version de l’appli', 'version du fichier plus récente');
   const vieux = await page.eval(async (o) => {
     // un projet du format 6 : la machine le convertirait
@@ -470,7 +488,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   // des réglages hors de la liste ou de leur étendue : bornés, ignorés
   const vicieux = { ...modele, nom: 'Vicieux', intrus: 'x', globaux: { communs: { ...modele.globaux.communs, 84: 9999, 13: 1, 90: 1, 60: 1 }, pistes: [{ ...modele.globaux.pistes[0], 99: -50, 24: 3 }, null, 'x'] } };
   await deposer('vicieux.fm1morceau.json', JSON.stringify(vicieux));
-  verifier(await attendreMessage('Morceau importé'), 'déposé sur la fenêtre : reconnu');
+  verifier(await attendreMessage('Importé'), 'déposé sur la fenêtre : reconnu');
   await attendre(400);
   verifier(await page.eval(() => document.querySelector('.mx-menu').matches(':popover-open') && document.activeElement?.matches('.mx-charger') && document.activeElement.closest('li').querySelector('b').textContent === 'Vicieux'), 'proposé à « Charger », clavier dessus');
   const garde = await page.eval((n) => window.fm1.ctx.pont.appeler('fichiers.lire', { nom: n }), (await fichiers()).find((f) => f.titre === 'Vicieux').nom);
@@ -504,6 +522,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await changer(8);
   await calme(300);
   const avantCoupure = await objets();
+  const reglagesCoupure = duMorceau(await vues());
   await page.eval(() => {
     const { karma, pont } = window.fm1.ctx;
     const brut = karma.restaurer;
@@ -514,7 +533,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await question();
   await oublierMessages();
   await repondre('oui');
-  verifier(await attendreMessage('Le FM-1 a été débranché\\. « À 124 » n’est pas chargé\\. Rebranche-le et recommence'), `coupé pendant l’écriture : dit, avec quoi faire (${await message()})`);
+  verifier(await attendreMessage('Le FM-1 a été débranché en route\\. Rebranche-le.*« Avant de charger À 124'), `coupé pendant l’écriture : dit, avec quoi faire (${await message()})`);
   verifier(!await page.eval(() => window.fm1.ctx.morceaux.enCours) && await page.eval(() => !document.querySelector('dialog[open]')), 'l’écran n’est pas bloqué');
   await fermer();
   const gris = await page.eval(() => [...document.querySelectorAll('.mx-vider, .parties .btn')].map((b) => [b.getAttribute('aria-disabled'), b.dataset.info]));
@@ -526,13 +545,18 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await page.clic('.mx-vider');
   verifier(await sansQuestion() && /Branche le FM-1/.test(await message()), 'un clic ne fait que le redire');
   await ouvrir();
-  verifier(await page.eval(() => !document.querySelector('.mx-debranche').hidden && document.querySelectorAll('.mx-liste li').length > 2 && [...document.querySelectorAll('.mx-charger, .mx-mettre-en, .mx-ranger-en, .mx-garder-ok')].every((b) => b.getAttribute('aria-disabled') === 'true') && !document.querySelector('.mx-exporter').hasAttribute('aria-disabled')), 'la liste reste lisible, exporter et renommer marchent');
+  verifier(await page.eval(() => !document.querySelector('.mx-debranche').hidden && document.querySelectorAll('.mx-liste li').length > 2 && [...document.querySelectorAll('.mx-charger, .mx-mettre-en, .mx-ranger-en, .mx-garder-ok, .mx-garder-boucle')].every((b) => b.getAttribute('aria-disabled') === 'true') && !document.querySelector('.mx-exporter').hasAttribute('aria-disabled')), 'la liste reste lisible, exporter et renommer marchent');
   await fermer();
   await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
   await page.jusqua(() => window.fm1.ctx.karma.etat.pret, 20000);
   await calme(800);
-  verifier(egal(await objets(), avantCoupure), 'rebranché : le travail est entier, rien n’est à moitié écrit');
-  verifier(await page.eval(() => !document.querySelector('dialog[open]')), 'et rien n’est annoncé comme interrompu');
+  verifier(egal(await objets(), avantCoupure), 'rebranché : les boucles sont entières');
+  // les réglages que la boucle emporte sont écrits en premier : ils peuvent avoir changé, l'appli le voit et propose
+  await page.jusqua(() => !window.fm1.ctx.morceaux.reprend, 15000); await attendre(300);
+  const mele = duMorceau(await vues()) !== reglagesCoupure;
+  verifier(await page.eval(() => /^Remettre le FM-1/.test(document.querySelector('dialog.confirmation[open] h2')?.textContent ?? '')) === mele, `réglages ${mele ? 'changés : elle propose de remettre' : 'intacts : rien à remettre'}`);
+  if (mele) { await repondre('oui'); await attendre(400); await repos(); await attendre(600); }
+  verifier(egal(await objets(), avantCoupure) && duMorceau(await vues()) === reglagesCoupure, 'tout est comme avant, réglages compris');
   await ouvrir();
   await page.clic(`${await ligne('À 124')} .mx-charger`);
   await question();
@@ -549,7 +573,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   if (!await sansQuestion()) await repondre('oui');
   await repos();
   await page.eval(() => { window.fm1.ctx.pont.jumeau.couperFlash(0); });
-  verifier(/La partie B n’est pas remplie/.test(await message()) && egal(await objets(), avantRefus), `mémoire du FM-1 en panne : dit, état d’avant intact (${await message()})`);
+  verifier(/La boucle B n’est pas remplie/.test(await message()) && egal(await objets(), avantRefus), `mémoire du FM-1 en panne : dit, état d’avant intact (${await message()})`);
   await fermer();
 
   /* ---- vingt morceaux, au clavier seul ---- */
@@ -566,7 +590,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
       const menu = document.querySelector('.mx-menu');
       const b = menu.getBoundingClientRect();
       const ul = document.querySelector('.mx-liste');
-      const coupes = [...menu.querySelectorAll('button, small, label, .mx-mettre > span, h2, h3')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth).map((e) => e.textContent);
+      const coupes = [...menu.querySelectorAll('button, small, label, h2, h3, h4, .ch-duree')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth).map((e) => e.textContent);
       ul.scrollTop = ul.scrollHeight;
       const r = [...ul.querySelectorAll('.mx-charger')].at(-1).getBoundingClientRect();
       return { dedans: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth, defile: ul.scrollHeight > ul.clientHeight, dernier: r.bottom <= b.bottom && r.top > b.top, coupes, lignes: ul.children.length };
@@ -592,7 +616,7 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await question();
   await page.frapper('Tab');
   await page.frapper('Enter', { texte: '\r' });
-  verifier(await attendreMessage('« Au clavier » est chargé'), 'Entrée, Tab, Entrée : chargé');
+  verifier(await attendreMessage('« Au clavier » est chargée'), 'Entrée, Tab, Entrée : chargé');
   await repos();
   await page.eval(() => document.querySelector('.mx-vider').focus());
   await page.frapper('Enter', { texte: '\r' });              // Espace, lui, lance la lecture
@@ -600,4 +624,460 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   await page.frapper('Escape');
   await attendre(200);
   verifier(await sansQuestion() && /mx-vider/.test(await la()), 'page blanche : Entrée demande, Échap revient au bouton');
+
+  /* ================================================================ la popup « Chanson » ================ */
+  await page.aller('?jumeau&sauvegarde=/reference.json');
+  await page.jusqua(() => window.fm1.ctx.karma.etat.pret);
+  await calme(500);
+  const contenu = () => page.eval(async () => (await window.fm1.ctx.karma.lireObjets({ objets: [1] }))[0].data);
+  const ordre = () => page.eval(async () => (await import('/chanson.js')).lireOrdre((await window.fm1.ctx.karma.lireObjets({ objets: [1] }))[0]));
+  const blocs = async () => (await ordre()).blocs.map((b) => `${'ABCD'[b.partie - 1]}${b.mesures}`).join(' ');
+  const statut = () => page.eval(() => document.querySelector('.ch-statut').textContent);
+  const envoye = () => page.jusqua(() => document.querySelector('.ch-statut').textContent === 'Envoyé au FM-1', 8000).then(() => true, () => false);
+  const carte = (l) => `.ch-carte[data-lettre="${l}"]`;
+  const bloc = (i) => `.ch-bande .ch-bloc:nth-child(${i})`;
+  const nBlocs = () => page.eval(() => document.querySelectorAll('.ch-bloc').length);
+  const lettres = () => page.eval(() => [...document.querySelectorAll('.ch-bloc')].map((b) => b.dataset.lettre).join(''));
+  const oui = async () => { await question(); await repondre('oui'); await repos(); await attendre(300); };
+  const cartesLues = () => page.jusqua(() => document.querySelectorAll('.ch-carte').length === 5 && !document.querySelector('.ch-cartes.ch-inconnues'), 8000);
+  await page.eval(async () => {
+    const { karma } = window.fm1.ctx;
+    await karma.enregistrerProjet(1);
+    await karma.reglerPas(0, 3, { notes: [70], temps: 'note', velocite: 100 });
+    await karma.vider();
+    await karma.enregistrerProjet(2);
+    await karma.restaurer({ format: 'sloop-backup', version: 1, firmware: karma.etat.machine.version, objects: [...await karma.lireObjets({ objets: [0, 1] }), ...[4, 5].map((id) => ({ id, len: 0, crc: 0, data: '' }))] }, { objets: [4, 5] });
+  });
+  await calme(500);
+
+  titre('cartes');
+  const initial = await objets();
+  const initialObjet1 = await contenu();
+  await ouvrir();
+  await cartesLues();
+  const vus = await page.eval(() => [...document.querySelectorAll('.ch-carte')].map((c) => ({ lettre: c.dataset.lettre ?? '', vide: c.classList.contains('ch-vide'), traits: c.querySelectorAll('svg rect').length, sons: [...c.querySelectorAll('.ch-sons li')].map((x) => x.textContent).filter(Boolean).length, gestes: [...c.querySelectorAll('[data-geste]')].map((b) => b.textContent), mienne: c.querySelector('.ch-mienne')?.textContent ?? '' })));
+  verifier(egal(vus.map((c) => c.lettre), ['', 'A', 'B', 'C', 'D']) && vus.slice(0, 3).every((c) => !c.vide && c.traits > 20 && c.sons === 4), `cinq cartes dessinées, quatre sons nommés (${JSON.stringify(vus)})`);
+  verifier(egal(vus[3].gestes, ['Sauver ici']) && vus[3].vide && egal(vus[1].gestes, ['Charger', 'Sauver ici', 'Vider']) && vus[0].gestes.length === 0, 'les boutons de chaque carte');
+  verifier(vus[2].mienne === 'C’est ta boucle' && !vus[1].mienne, `la boucle identique est marquée (${vus[1].mienne}/${vus[2].mienne})`);
+  verifier(egal(await objets(), initial), 'ouvrir n’écrit rien');
+
+  titre('cartes : gestes');
+  await page.clic(`${carte('C')} [data-geste="sauver"]`);
+  verifier(await sansQuestion(), 'carte vide : Sauver ici sans question');
+  await repos(); await attendre(400);
+  verifier((await objets())[4] === initial[0], 'C contient ta boucle');
+  await defaire();
+  verifier((await objets())[4] === '0:0', '⌘Z : C est de nouveau vide');
+  await ouvrir(); await cartesLues();
+  // SAVE + une touche, sur le FM-1, remplit C sans prévenir l'appli : la carte la croit vide, la question vient quand même
+  const poserC = (depuis) => page.eval(async (id) => {
+    const { karma, pont } = window.fm1.ctx;
+    const [ta, reglages] = await karma.lireObjets({ objets: [0, 1] });
+    const c = id === null ? { len: 0, crc: 0, data: '' } : (await karma.lireObjets({ objets: [id] }))[0];
+    await pont.jumeau.charger({ format: 'sloop-backup', version: 1, firmware: karma.etat.machine.version, date: '', objects: [ta, reglages, { ...c, id: 4 }] }, { objets: [4] });
+  }, depuis);
+  await poserC(2);
+  await page.clic(`${carte('C')} [data-geste="sauver"]`);
+  const surC = await question();
+  const pleineC = (await objets())[4];
+  verifier(pleineC !== '0:0' && /^C contient une autre boucle/.test(surC.texte) && surC.ok === 'Remplacer', `la question vient quand même (${JSON.stringify(surC)})`);
+  await repondre('non'); await repos();
+  verifier((await objets())[4] === pleineC, 'répondre non : C garde sa boucle');
+  // popup ouverte : la carte suit d'elle-même, dans les deux sens
+  const vueC = (vide) => page.jusqua((v) => document.querySelector('.ch-carte[data-lettre="C"]').classList.contains('ch-vide') === v, 5000, vide).then(() => true, () => false);
+  verifier(await vueC(false), 'la carte C se remplit toute seule');
+  await poserC(null);
+  verifier(await vueC(true), 'vidée sur le FM-1 : la carte aussi');
+  await fermer(); await ouvrir(); await cartesLues();
+  await page.clic(`${carte('B')} [data-geste="sauver"]`);
+  verifier(await sansQuestion(), 'B contient déjà ta boucle : pas de question');
+  await repos(); await attendre(300);
+  await page.clic(`${carte('A')} [data-geste="charger"]`);
+  const qch = await question();
+  verifier(qch.titre === 'Charger la boucle A ?' && qch.focus === 'Annuler', `question (${qch.titre})`);
+  await repondre('oui'); await repos(); await attendre(400);
+  verifier((await objets())[0] === initial[2], 'A est devenue ta boucle, octet pour octet');
+  verifier(await page.jusqua(() => document.querySelector('.ch-carte[data-lettre="A"] .ch-mienne') !== null, 8000).then(() => true, () => false), 'la carte A est marquée');
+  await defaire();
+  verifier((await objets())[0] === initial[0], '⌘Z : ta boucle revient');
+  await ouvrir(); await cartesLues();
+  await page.clic(`${carte('B')} [data-geste="vider"]`);
+  const qv2 = await question();
+  verifier(qv2.titre === 'Vider la boucle B ?' && qv2.focus === 'Annuler', 'Vider demande');
+  await repondre('oui'); await repos(); await attendre(300);
+  verifier((await objets())[3] === '0:0', 'B est vide');
+  await defaire();
+  verifier((await objets())[3] === initial[3], '⌘Z : B revient, octet pour octet');
+  await defaire(true);
+  verifier((await objets())[3] === '0:0', '⇧⌘Z : vide de nouveau');
+  await defaire();
+
+  titre('ordre : premier usage');
+  await ouvrir(); await cartesLues();
+  verifier(await blocs() === 'A4 B4 C4 D4' || (await nBlocs()) > 0, `ordre lu (${await blocs()})`);
+  await page.eval(async () => { const { ecrireOrdre } = await import('/chanson.js'); await ecrireOrdre(window.fm1.ctx.karma, { recommencer: false, blocs: [1, 2, 3, 4].map((partie) => ({ partie, mesures: 4 })) }); });
+  await fermer(); await ouvrir(); await cartesLues();
+  verifier(await page.eval(() => /^C et D sont vides : le FM-1 refusera de jouer la chanson\./.test(document.querySelector('.ch-vides span').textContent) && !document.querySelector('.ch-vides').hidden), 'la phrase nomme C et D');
+  verifier(await page.eval(() => [...document.querySelectorAll('.ch-bloc-vide')].length === 2 && document.querySelector('.ch-ajouter[data-partie="3"]').getAttribute('aria-disabled') === 'true' && /La boucle C est vide/.test(document.querySelector('.ch-ajouter[data-partie="3"]').dataset.bulle)), 'blocs en pointillé, « Ajouter C » grisé et dit pourquoi');
+  const avantOrdre = await contenu();
+  // quitter l'appli attend que l'ordre soit parti : le dernier `occupe` dit si elle est retenue
+  await page.eval(() => { const { pont } = window.fm1.ctx; const vrai = pont.appeler; window.__retenue = []; pont.appeler = function (nom, args) { if (nom === 'occupe') window.__retenue.push(args.oui); return vrai.call(this, nom, args); }; });
+  const retenue = () => page.eval(() => window.__retenue.at(-1));
+  await page.clic('.ch-enlever');
+  verifier(await retenue() === true, 'ordre pas encore parti : la fermeture attend');
+  verifier(await lettres() === 'AB' && await statut() === 'Pas encore envoyé', `enlevés à l’écran (${await lettres()})`);
+  verifier(await contenu() === avantOrdre, 'rien n’est écrit tout de suite');
+  verifier(await envoye() && await blocs() === 'A4 B4', `écrit 2 s après (${await blocs()})`);
+  verifier(await retenue() === false, 'ordre parti : la fermeture est rendue');
+  await defaire();
+  // l'ordre changé SUR le FM-1, popup ouverte : la bande suit, le geste d'après s'y ajoute, ⌘Z n'enlève que lui
+  const surMachine = (ordre) => page.eval(async (o) => { const { ecrireOrdre } = await import('/chanson.js'); await ecrireOrdre(window.fm1.ctx.karma, o); }, ordre);
+  const ordreDepart = await ordre();
+  await surMachine({ recommencer: false, blocs: [{ partie: 1, mesures: 7 }, { partie: 2, mesures: 3 }] });
+  verifier(await page.jusqua(() => document.querySelectorAll('.ch-bloc').length === 2 && /7 mesures/.test(document.querySelector('.ch-bloc').textContent), 5000).then(() => true, () => false), 'ordre changé sur le FM-1 : la bande suit');
+  await page.clic('.ch-ajouter[data-partie="1"]'); await envoye();
+  verifier(await blocs() === 'A7 B3 A4', `un geste s’ajoute à l’ordre du FM-1 (${await blocs()})`);
+  await defaire();
+  verifier(await blocs() === 'A7 B3', `⌘Z n’enlève que lui (${await blocs()})`);
+  // changé pendant que mon geste attend de partir : rien n'est écrasé, c'est dit, et ⌘Z ne vise pas ce geste refusé
+  const dernier = await page.eval(() => window.fm1.ctx.histoire.dernier);
+  await page.clic('.ch-ajouter[data-partie="1"]');
+  await surMachine({ recommencer: false, blocs: [{ partie: 2, mesures: 9 }] });
+  verifier(await attendreMessage('L’ordre vient de changer sur le FM-1', 6000) && await blocs() === 'B9', `au même moment : l’ordre du FM-1 reste, et c’est dit (${await blocs()})`);
+  verifier(await page.eval(() => window.fm1.ctx.histoire.dernier) === dernier, `le geste refusé quitte l’historique (${await page.eval(() => window.fm1.ctx.histoire.dernier)})`);
+  await surMachine(ordreDepart); await attendre(2200);
+  // débranché avant que l'ordre soit parti : l'appli doit pouvoir se fermer
+  await page.clic('.ch-ajouter[data-partie="1"]');
+  verifier(await retenue() === true, 'un geste : la fermeture attend');
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+  await attendre(400);
+  verifier(await retenue() === false, 'débranché : la fermeture est rendue');
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher());
+  await page.jusqua(() => window.fm1.ctx.karma.etat.connecte, 8000); await repos(); await attendre(600);
+  await fermer(); await ouvrir(); await cartesLues();
+  verifier(await contenu() === avantOrdre, 'rebranché : l’ordre du FM-1 n’a pas bougé');
+  const suite = () => page.eval(() => [document.querySelector('#ch-recommencer').checked, document.querySelector('.ch-ensuite').textContent]);
+  const [coche, dit1] = await suite();
+  verifier(coche ? /^Elle recommence jusqu/.test(dit1) : /^À la fin, elle s’arrête et ta boucle revient/.test(dit1), `la phrase suit la case (${coche} : ${dit1})`);
+  await page.clic('#ch-recommencer'); await attendre(150);
+  const [coche2, dit2] = await suite();
+  verifier(coche2 !== coche && (coche2 ? /^Elle recommence jusqu/ : /^À la fin, elle s’arrête/).test(dit2), `la case change la phrase (${coche2} : ${dit2})`);
+  await page.clic('#ch-recommencer'); await envoye();
+  await defaire(); await defaire();
+  verifier(await contenu() === avantOrdre, 'retour à l’ordre d’avant');
+  await page.clic('.ch-enlever'); await envoye();
+  await defaire();
+  verifier(await contenu() === avantOrdre, '⌘Z : l’ordre d’avant, octet pour octet');
+  await defaire(true);
+  verifier(await blocs() === 'A4 B4', '⇧⌘Z');
+
+  titre('ordre : gestes');
+  const base = await contenu();
+  const autres = await objets();
+  await ouvrir(); await cartesLues();
+  await page.clic('.ch-ajouter[data-partie="1"]');
+  await page.clic(`${bloc(3)} .ch-moins`);
+  await page.clic(`${bloc(3)} .ch-moins`);
+  await page.clic(`${bloc(3)} .ch-moins`);
+  await page.clic(`${bloc(3)} .ch-moins`);
+  await page.clic(`${bloc(3)} .ch-moins`);
+  verifier(await page.eval(() => /^1 tour · \d+ mesures?$/.test(document.querySelector('.ch-bloc:nth-child(3) .ch-duree').textContent) && document.querySelector('.ch-bloc:nth-child(3) .ch-moins').getAttribute('aria-disabled') === 'true'), '− jusqu’à « 1 tour », puis grisé');
+  await page.clic(`${bloc(3)} .ch-plus`);
+  await page.clic(`${bloc(3)} .ch-plus`);
+  await page.clic(`${bloc(1)} .ch-plus`);
+  // Option et flèches, au clavier
+  await page.eval(() => document.querySelector('.ch-bloc:nth-child(1) .ch-corps').focus());
+  await page.frapper('ArrowRight', { modifiers: 1 });
+  verifier(await lettres() === 'BAA' && await page.eval(() => document.activeElement === document.querySelector('.ch-bloc:nth-child(2) .ch-corps')), `Option + → : déplacé, le clavier suit (${await lettres()})`);
+  await page.frapper('ArrowLeft', { modifiers: 1 });
+  verifier(await lettres() === 'ABA', `Option + ← (${await lettres()})`);
+  // à la souris : le premier bloc après le dernier
+  const p1 = await page.centre(`${bloc(1)} .ch-duree`);
+  const p3 = await page.centre(`${bloc(3)} .ch-plus`);
+  await page.glisser(p1, { x: p3.x + 80, y: p3.y });
+  verifier(await lettres() === 'BAA', `glisser : le bloc va à la fin (${await lettres()})`);
+  // Échap annule le glisser et la popup reste
+  const g1 = await page.centre(`${bloc(1)} .ch-duree`);
+  await page.souris('mouseMoved', g1, { buttons: 0, button: 'none' });
+  await page.souris('mousePressed', g1);
+  await page.souris('mouseMoved', { x: g1.x + 500, y: g1.y });
+  await page.frapper('Escape');
+  await page.souris('mouseReleased', { x: g1.x + 500, y: g1.y });
+  verifier(await lettres() === 'BAA' && await page.eval(() => document.querySelector('.mx-menu').matches(':popover-open') && !document.querySelector('.ch-pris, [data-ici]')), 'Échap : rien ne bouge, la popup reste');
+  await page.clic(`${bloc(3)} .ch-retirer`);
+  await page.clic('#ch-recommencer');
+  verifier(await envoye(), 'envoyé 2 s après le dernier geste');
+  const fin = await ordre();
+  verifier(fin.recommencer === true && await blocs() === 'B4 A2', `l’ordre écrit (${await blocs()}, recommencer ${fin.recommencer})`);
+  const apresOrdre = await contenu();
+  const octets = (d) => [...atob(d)].map((c) => c.charCodeAt(0));
+  const differents = await page.eval((a, b) => [...atob(a)].map((c, i) => (c === atob(b)[i] ? null : i)).filter((i) => i !== null), base, apresOrdre);
+  verifier(differents.length && differents.every((i) => i >= 48 && i < 84), `objet 1 : seuls les octets 48 à 83 changent (${differents})`);
+  verifier(egal({ ...await objets(), 1: 0 }, { ...autres, 1: 0 }), 'ta boucle, A à D, réglages et sons intacts');
+  verifier(await page.eval(() => /^\d+( min \d\d| s) à \d+ BPM$/.test(document.querySelector('.ch-total').textContent)), `la durée est dite (${await page.eval(() => document.querySelector('.ch-total').textContent)})`);
+  // Tout ce qui joue : l'objet 1 sans les entrées au-delà du nombre de blocs (elles gardent ce qu'elles avaient).
+  const utile = (d) => { const o = octets(d); o.fill(0, 52 + 2 * o[48], 84); return o.join(); };
+  const N = 13;
+  for (let i = 0; i < N; i++) await defaire();
+  verifier(utile(await contenu()) === utile(base), `${N} ⌘Z (un par geste) : l’ordre d’avant, octet pour octet sur ce qui joue`);
+  for (let i = 0; i < N; i++) await defaire(true);
+  verifier(utile(await contenu()) === utile(apresOrdre), `${N} ⇧⌘Z : octet pour octet sur ce qui joue`);
+
+  titre('ordre : envoi à la fermeture et avant Lecture');
+  await ouvrir(); await cartesLues();
+  await page.clic('.ch-ajouter[data-partie="2"]');
+  await fermer();
+  await attendre(900);
+  verifier(await blocs() === 'B4 A2 B4', `fermé avant 2 s : envoyé (${await blocs()})`);
+  await ouvrir(); await cartesLues();
+  await page.clic('.ch-ajouter[data-partie="1"]');
+  await page.clic('.btn.lecture');
+  await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue === true, 6000);
+  verifier(await blocs() === 'B4 A2 B4 A4', `Lecture avant 2 s : l’ordre part avant (${await blocs()})`);
+
+  titre('pendant la lecture, rien n’est lu en mémoire');
+  await page.eval(() => {
+    const { jumeau } = window.fm1.ctx.pont;
+    window.__lu = 0;
+    const brut = jumeau.sysex;
+    window.__rendreSysex = () => { jumeau.sysex = brut; };
+    jumeau.sysex = (c, a = []) => { if (c === 34 || c === 35) window.__lu++; return brut(c, a); };
+  });
+  await ouvrir();
+  await attendre(1500);
+  verifier(await page.eval(() => window.__lu === 0), 'ouvrir en lecture ne lit pas la mémoire');
+  verifier(await page.eval(() => document.querySelector('.ch-bande.ch-figee') !== null && !document.querySelector('.ch-joue').hidden && document.querySelector('.ch-ajouter').getAttribute('aria-disabled') === 'true'), 'bande grisée, phrase et « Arrêter »');
+  await page.clic('.ch-arreter');
+  await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue === false, 6000);
+  await attendre(500);
+  verifier(await page.eval(() => window.__lu > 0 && document.querySelector('.ch-joue').hidden && document.querySelectorAll('.ch-bloc').length > 0), 'à l’arrêt : relu, la bande revient');
+  await page.eval(() => window.__rendreSysex());
+
+  titre('deux tempos');
+  await fermer();
+  await page.eval(async () => {
+    const { karma } = window.fm1.ctx; const { ecrireOrdre } = await import('/chanson.js');
+    await karma.reglerGlobal(0, 95); await karma.vider(); await karma.enregistrerProjet(1);
+    await karma.reglerGlobal(0, 100); await karma.vider(); await karma.enregistrerProjet(2);
+    await ecrireOrdre(karma, { recommencer: false, blocs: [{ partie: 1, mesures: 4 }, { partie: 2, mesures: 4 }] });
+  });
+  await ouvrir(); await cartesLues();
+  const tempos = () => page.eval(() => [document.querySelector('.ch-tempos').hidden, document.querySelector('.ch-tempos').textContent, document.querySelector('.ch-carte[data-lettre="A"] .ch-bpm')?.textContent]);
+  const [cache, ditTempo, surA] = await tempos();
+  verifier(!cache && /^A est à 95 BPM et B à 100\. Le FM-1 joue toute la chanson à un seul tempo/.test(ditTempo) && surA === '95 BPM', `deux tempos : dit (${ditTempo}, ${surA})`);
+  await page.eval(async () => { const { karma } = window.fm1.ctx; await karma.enregistrerProjet(1); });
+  verifier(await page.jusqua(() => document.querySelector('.ch-tempos').hidden, 5000).then(() => true, () => false), 'le même partout : plus rien à dire');
+
+  titre('garder et charger la chanson');
+  await page.eval((n) => { document.querySelector('.mx-champ').value = n; document.querySelector('.mx-champ').focus(); }, 'Ma chanson');
+  await page.frapper('Enter', { texte: '\r' });
+  await attendre(200); await repos();
+  const fc = (await fichiers()).find((f) => f.titre === 'Ma chanson');
+  verifier(fc?.nom === 'Ma chanson.fm1chanson.json' && fc.type === 'chanson', `Entrée garde la chanson (${fc?.nom}, ${fc?.type})`);
+  const gardee = await objets();
+  await page.eval(async () => {
+    const { karma } = window.fm1.ctx;
+    const { ecrireOrdre } = await import('/chanson.js');
+    await karma.reglerPas(0, 5, { notes: [52], temps: 'note', velocite: 90 }); await karma.vider();
+    await karma.enregistrerProjet(3);
+    await ecrireOrdre(karma, { recommencer: false, blocs: [{ partie: 3, mesures: 2 }] });
+  });
+  await fermer(); await calme(600);
+  const changee = await objets();
+  await ouvrir(); await cartesLues();
+  const li = `.mx-liste li[data-nom="${fc.nom}"]`;
+  verifier(await page.eval((s) => document.querySelector(`${s} .mx-genre`).textContent === 'Chanson' && /^Ordre /.test(document.querySelector(`${s} .mx-sons`).textContent) && !document.querySelector(`${s} .mx-mettre`), li), 'ligne « Chanson », sans « Mettre en »');
+  const t0 = Date.now();
+  await page.clic(`${li} .mx-charger`);
+  const qg2 = await question();
+  verifier(qg2.titre === 'Charger « Ma chanson » ?' && qg2.focus === 'Annuler', `question (${qg2.titre})`);
+  await repondre('oui'); await repos();
+  const duree = Date.now() - t0;
+  verifier(egal(await objets(), gardee), `chargée : tout revient, octet pour octet (${duree} ms, ${Object.keys(gardee).filter((k) => gardee[k] !== changee[k]).length} objets)`);
+  await defaire();
+  verifier(egal(await objets(), changee), '⌘Z : la chanson d’avant, octet pour octet');
+  await defaire(true);
+  verifier(egal(await objets(), gardee), '⇧⌘Z');
+
+  titre('la chanson en cours');
+  const enCours = () => page.eval(() => [document.querySelector('.ch-quelle').textContent.trim(), document.querySelector('.mx-champ').value]);
+  await ouvrir(); await cartesLues();
+  verifier(egal(await enCours(), ['« Ma chanson »', 'Ma chanson']), `son nom est affiché et proposé (${JSON.stringify(await enCours())})`);
+  await page.eval(async () => { const { karma } = window.fm1.ctx; await karma.reglerPas(0, 7, { notes: [59], temps: 'note', velocite: 90 }); await karma.vider(); });
+  await fermer(); await ouvrir(); await cartesLues();
+  verifier((await enCours())[0] === '« Ma chanson », changements pas gardés', `un changement se voit (${(await enCours())[0]})`);
+  await page.clic(`${li} .mx-charger`);
+  verifier(/« Ma chanson » a des changements pas gardés/.test((await question()).texte), 'charger : la question le rappelle');
+  await repondre('non');
+  await page.clic('.mx-garder-ok');
+  const qr = await question();
+  verifier(qr.titre === 'Remplacer « Ma chanson » ?', `garder : question (${qr.titre})`);
+  await repondre('oui'); await repos();
+  const avancee = await objets();
+  const siennes = (await fichiers()).filter((f) => f.type === 'chanson');
+  verifier(siennes.length === 1 && siennes[0].nom === fc.nom && (await enCours())[0] === '« Ma chanson »', `mise à jour, un seul fichier (${siennes.map((f) => f.nom)})`);
+  await page.eval(async () => { const { karma } = window.fm1.ctx; await karma.reglerPas(0, 9, { notes: [61], temps: 'note', velocite: 90 }); await karma.vider(); });
+  await page.clic(`${li} .mx-charger`); await question(); await repondre('oui'); await repos();
+  verifier(egal(await objets(), avancee), 'rechargée : c’est la version à jour');
+  // renommer la chanson en cours : ⌘Z et ⇧⌘Z la suivent
+  await ouvrir(); await cartesLues();
+  await page.clic(`${li} .mx-renommer`); await attendre(150);
+  await page.eval(() => { document.querySelector('.mx-champ-renommer').value = 'Ma chanson bis'; });
+  await page.frapper('Enter', { texte: '\r' }); await attendre(300);
+  verifier(egal(await enCours(), ['« Ma chanson bis »', 'Ma chanson bis']), `renommée : le nom suit (${JSON.stringify(await enCours())})`);
+  await defaire(); await defaire(true); await ouvrir(); await cartesLues();
+  verifier((await enCours())[0] === '« Ma chanson bis »', `⌘Z puis ⇧⌘Z : toujours le nouveau nom (${(await enCours())[0]})`);
+  // une autre du même titre, déposée : numérotée, et c'est celle qu'on charge qui est mise à jour
+  const originale = await page.eval((n) => window.fm1.ctx.pont.appeler('fichiers.lire', { nom: n }), 'Ma chanson bis.fm1chanson.json');
+  await deposer('autre.fm1chanson.json', JSON.stringify({ ...originale, ordre: { recommencer: true, blocs: [{ partie: 1, mesures: 9 }] } }));
+  await page.jusqua(async () => (await window.fm1.ctx.pont.appeler('fichiers.lister')).filter((f) => f.type === 'chanson').length === 2, 8000); await attendre(700);
+  const deux = (await fichiers()).filter((f) => f.type === 'chanson').map((f) => [f.nom, f.titre]);
+  verifier(new Set(deux.map((x) => x[1])).size === 2, `même titre déposé : numéroté (${JSON.stringify(deux)})`);
+  const doublon = deux.find((x) => x[1] !== 'Ma chanson bis')[0];
+  await page.eval((n) => window.fm1.ctx.pont.appeler('fichiers.corbeille', { nom: n }), doublon);
+  await page.clic(`.mx-liste li[data-nom="${doublon}"] .mx-charger`); await attendre(400);
+  verifier(await sansQuestion() && /n’est plus dans le dossier/.test(await message()), `fichier disparu : dit, rien de chargé (${await message()})`);
+  await ouvrir();
+  await page.clic('.mx-liste li[data-nom="Ma chanson bis.fm1chanson.json"] .mx-renommer'); await attendre(150);
+  await page.eval(() => { document.querySelector('.mx-champ-renommer').value = 'Ma chanson'; });
+  await page.frapper('Enter', { texte: '\r' }); await attendre(300);
+  await defaire(); await defaire();
+  verifier(egal(await objets(), changee), 'retour à la chanson d’avant');
+
+  titre('nouvelle chanson');
+  await ouvrir(); await cartesLues();
+  await page.clic('.mx-neuve');
+  const qn = await question();
+  verifier(qn.focus === 'Annuler' && /A à D sont vidées/.test(qn.texte), 'une confirmation');
+  await repondre('oui'); await repos(); await attendre(400);
+  const neuve = await objets();
+  verifier([2, 3, 4, 5].every((id) => neuve[id] === '0:0') && await blocs() === 'A4' && neuve[0] !== changee[0], `A à D vides, ordre A, ta boucle à zéro (${await blocs()})`);
+  await ouvrir(); await cartesLues();
+  verifier(await page.eval(() => document.querySelector('.ch-vides span').textContent === 'Sauve d’abord ta boucle dans A, puis une autre dans B.' && document.querySelector('.ch-enlever').hidden), 'A à D vides : par où commencer, sans avertissement ni « Enlever ces blocs »');
+  verifier(egal(await page.eval(() => [document.querySelector('.ch-quelle').textContent, document.querySelector('.mx-champ').value]), ['', 'Chanson 1']), 'plus de nom : « Chanson 1 » est proposé');
+  await fermer();
+  await defaire();
+  verifier(egal(await objets(), changee), '⌘Z : tout revient, octet pour octet');
+
+  titre('PLAY au milieu');
+  await ouvrir(); await cartesLues();
+  await playPendant();
+  await oublierMessages();
+  await page.clic(`${li} .mx-charger`);
+  await oui();
+  verifier(/L’état d’avant est remis/.test(await message()) && await arrete() && egal(await objets(), changee), `lecture arrêtée, rien à moitié (${await message()})`);
+
+  titre('débranché au milieu');
+  // la coupure tombe `n` trames après le début de l'écriture ; une vingtaine de trames par boucle
+  const couper = async (n) => {
+    await page.eval((x) => { const { karma, pont } = window.fm1.ctx; const brut = karma.restaurer; karma.restaurer = (...a) => { karma.restaurer = brut; pont.simuler.couperDans(x); return brut(...a); }; }, n);
+    await ouvrir(); await cartesLues();
+    await oublierMessages();
+    await page.clic(`${li} .mx-charger`);
+    await question(); await repondre('oui');
+    verifier(await attendreMessage('débranché en route\\. Rebranche-le.*« Avant de charger Ma chanson »'), `${n} : dit, et où est l’état d’avant (${await message()})`);
+    await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+    await page.jusqua(() => window.fm1.ctx.karma.etat.pret, 20000);
+    await page.jusqua(() => !window.fm1.ctx.morceaux.reprend, 15000);
+    await attendre(300);
+    return page.eval(() => document.querySelector('dialog.confirmation[open]:not(.mx-attente) h2')?.textContent ?? '');
+  };
+  verifier(await couper(3) === '' && /n’est pas chargée\. Rien n’a bougé/.test(await message()) && egal(await objets(), changee), `rien d’écrit : dit (${await message()})`);
+  let melange = 0;
+  for (const [n, reponse] of [[20, 'oui'], [32, 'non'], [45, 'oui']]) {
+    const boite = await couper(n);
+    if (boite) {
+      melange++;
+      verifier(/^Remettre le FM-1 comme avant/.test(boite) && !egal(await objets(), changee), `${n} : une partie écrite, l’appli propose (${boite})`);
+      await repondre(reponse); await attendre(400); await repos();
+      if (reponse === 'non') { verifier(!egal(await objets(), changee), `${n} : non, rien ne bouge`); await fermer(); await defaire(); }
+    } else await defaire();
+    await page.jusqua(() => !window.fm1.ctx.morceaux.enCours, 30000); await attendre(700);
+    verifier(egal(await objets(), changee), `${n} : état d’avant remis${reponse === 'non' ? ' par ⌘Z' : ' en un clic'}, octet pour octet`);
+    verifier(await page.eval(() => !document.querySelector('.sv-conf')?.open), `${n} : une seule question`);
+  }
+  verifier(melange > 0, 'au moins une coupure laisse un mélange');
+  verifier((await fichiers()).some((f) => /^Avant de charger Ma chanson/.test(f.titre)), 'l’état d’avant est gardé sur le Mac');
+  await ouvrir(); await cartesLues();
+  await page.clic(`${li} .mx-charger`);
+  await oui();
+  verifier(egal(await objets(), avancee), 'recommencer suffit');
+  await defaire();
+
+  // Écrire une place fait bouger ta boucle un instant : quel que soit le moment de la coupure, tout revient, ta boucle comprise.
+  titre('place coupée');
+  const relier = async () => {
+    await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+    await page.jusqua(() => window.fm1.ctx.karma.etat.pret, 20000);
+    await page.jusqua(() => !window.fm1.ctx.morceaux.reprend, 15000); await attendre(300);
+  };
+  const boite = () => page.eval(() => document.querySelector('dialog.confirmation[open]:not(.mx-attente) h2')?.textContent ?? '');
+  // `n` trames après le début de l'écriture, ou juste après que la machine a pris une autre boucle à la place de la tienne
+  const armer = (n) => page.eval(async (x) => {
+    const { karma, pont } = window.fm1.ctx;
+    if (x === 'boucle') {
+      const { CMD } = await import('/karma.js'); const { jumeau } = pont; const brut = jumeau.sysex;
+      jumeau.sysex = async function (c, a) { const r = await brut.call(this, c, a); if (c === CMD.PROJECT && a[0] === 0) { jumeau.sysex = brut; pont.simuler.brancher(false); } return r; };
+      return;
+    }
+    if (x.places) {      // après la énième place écrite
+      const { CMD } = await import('/karma.js'); const { jumeau } = pont; const brut = jumeau.sysex; let reste = x.places;
+      jumeau.sysex = async function (c, a) { const r = await brut.call(this, c, a); if (c === CMD.BK_PUT && a[0] === 2 && --reste === 0) { jumeau.sysex = brut; pont.simuler.brancher(false); } return r; };
+      return;
+    }
+    const brut = karma.restaurer; karma.restaurer = (...a) => { karma.restaurer = brut; pont.simuler.couperDans(x); return brut(...a); };
+  }, n);
+  const couperVider = async (n) => {
+    await armer(n);
+    await ouvrir(); await cartesLues();
+    await page.clic(`${carte('B')} [data-geste="vider"]`);
+    await question(); await repondre('oui');
+    await page.jusqua(() => !window.fm1.ctx.morceaux.enCours && !window.fm1.ctx.karma.etat.connecte, 15000);
+  };
+  await changer(9); await calme(300);      // ta boucle porte quelque chose qu'aucune place n'a
+  const mienne = await objets();
+  for (const [n, attendu] of [[2, 'rien'], ['boucle', 'mélange'], [8, 'tout']]) {
+    await couperVider(n); await relier();
+    const la = await objets();
+    const vu = await boite() ? 'mélange' : egal(la, mienne) ? 'rien' : 'tout';
+    verifier(vu === attendu && (vu !== 'mélange' || la[0] !== mienne[0]) && (vu !== 'tout' || la[0] === mienne[0]), `coupée (${n}) : ${vu}, ${await message()}`);
+    if (vu === 'mélange') { await repondre('oui'); await attendre(400); } else if (vu === 'tout') { await fermer(); await defaire(); }
+    await repos(); await attendre(500);
+    verifier(egal(await objets(), mienne), `coupée (${n}) : tout revient, ta boucle comprise`);
+  }
+
+  // rebranché alors qu'il joue : elle le dit, et propose à l'arrêt ; coupée encore pendant la remise : elle vise toujours l'état d'avant
+  titre('coupé deux fois');
+  const avantDeux = await objets();
+  await armer({ places: 2 });
+  await ouvrir(); await cartesLues();
+  await page.clic('.mx-neuve'); await question(); await repondre('oui');
+  await page.jusqua(() => !window.fm1.ctx.morceaux.enCours && !window.fm1.ctx.karma.etat.connecte, 20000);
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+  await page.jusqua(() => window.fm1.ctx.karma.etat.pret, 20000);
+  await page.jusqua(() => !window.fm1.ctx.morceaux.reprend, 15000); await attendre(300);
+  verifier(/^Remettre/.test(await boite()) && !egal(await objets(), avantDeux), 'première coupure : elle propose de remettre');
+  await armer({ places: 1 });
+  await repondre('oui');
+  await page.jusqua(() => window.fm1.ctx.morceaux.reprend, 20000);
+  await relier();
+  if (await boite()) { await repondre('oui'); await attendre(400); await repos(); await page.jusqua(() => !window.fm1.ctx.morceaux.enCours, 30000); await attendre(500); }
+  verifier(egal(await objets(), avantDeux), 'coupée encore pendant la remise : l’état d’origine revient');
+  await fermer();
+
+  titre('fichier abîmé');
+  const modeleC = await page.eval((x) => window.fm1.ctx.pont.appeler('fichiers.lire', { nom: x }), fc.nom);
+  const abimee = structuredClone(modeleC);
+  abimee.parties[0].data = `${abimee.parties[0].data.slice(0, 400)}${abimee.parties[0].data[400] === 'A' ? 'B' : 'A'}${abimee.parties[0].data.slice(401)}`;
+  await espionner();
+  await oublierMessages();
+  const avantImport = await objets();
+  await espionner();
+  await deposer('abimee.fm1chanson.json', JSON.stringify(abimee));
+  verifier(await attendreMessage('abîmé', 5000), `refusée, dit (${await message()})`);
+  verifier(!(await ecrits()).length && egal(await objets(), avantImport), 'rien d’écrit');
+  await oublierMessages();
+  await deposer('venue.fm1chanson.json', JSON.stringify({ ...modeleC, nom: 'Venue' }));
+  verifier(await attendreMessage('Importé', 5000) && await page.eval(() => document.querySelector('.mx-menu').matches(':popover-open') && document.activeElement?.matches('.mx-charger')), `une bonne chanson s’importe et s’offre à « Charger » (${await message()})`);
+  await fermer();
 }

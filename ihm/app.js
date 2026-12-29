@@ -149,6 +149,7 @@ ctx.sauvegardes = sauvegardesMontees;
 ctx.morceaux = sur('Morceaux', await charger('morceaux'), barreMontee.morceaux, ctx);
 sur('Mise à jour', await charger('maj'), document.querySelector('.barre .marque'), ctx);
 sur('Enregistrement du son', await charger('wav'), barreMontee.wav, ctx);
+sur('Aide', await charger('aide'), document.querySelector('.pied'), ctx);
 
 /* ---- clavier global ---- */
 
@@ -189,9 +190,9 @@ async function preparerCapture() {
     ctx.sequenceur.ouvrir();
     await new Promise((r) => setTimeout(r, 600));
   }
-  // `--ouvrir tonalite|sauvegardes|morceaux` : le menu ou la fenêtre sur l'image.
+  // `--ouvrir tonalite|sauvegardes|chanson` : le menu ou la fenêtre sur l'image.
   const ouvrir = parametres.get('ouvrir');
-  if (ouvrir === 'morceaux') await ctx.morceaux.ouvrir?.();
+  if (ouvrir === 'chanson' || ouvrir === 'morceaux') await ctx.morceaux.ouvrir?.();
   if (ouvrir === 'tonalite') tonaliteMontee.ouvrir?.();
   if (ouvrir === 'sauvegardes') await sauvegardesMontees.ouvrir?.();
   const cle = parametres.get('bulle');

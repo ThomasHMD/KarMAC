@@ -27,7 +27,7 @@ export const pageBlanche = () => ({ objet: { ...PAGE_BLANCHE.objet }, globaux: s
 /* ---------------------------------------------------------------- le fichier */
 
 // Les seuls réglages connus, chacun dans son étendue ; absent ou illisible : celui d'un FM-1 neuf.
-function trierGlobaux(g) {
+export function trierGlobaux(g) {
   const borner = (modele, source) => Object.fromEntries(cles(modele).map((id) => {
     const v = source?.[id];
     const [min, max] = PAGE_BLANCHE.bornes[id];
@@ -36,7 +36,7 @@ function trierGlobaux(g) {
   return { communs: borner(COMMUNS, g?.communs), pistes: PAR_PISTE.map((m, t) => borner(m, g?.pistes?.[t])) };
 }
 
-const texte = (v, max) => (typeof v === 'string' ? v.replace(/\p{Cc}/gu, ' ').trim().slice(0, max) : '');
+export const texte = (v, max) => (typeof v === 'string' ? v.replace(/\p{Cc}/gu, ' ').trim().slice(0, max) : '');
 
 // Contenu non fiable (fichier importé) -> un morceau propre, rien d'autre que ses champs connus. Lève avant toute écriture.
 export function controlerMorceau(c) {
@@ -93,7 +93,7 @@ const memesGlobaux = (a, b) => JSON.stringify(trierGlobaux(a)) === JSON.stringif
 
 const prendre = (modele, vus) => Object.fromEntries(cles(modele).map((id) => [id, vus[id]]));
 
-async function lireGlobaux(karma) {
+export async function lireGlobaux(karma) {
   const pistes = [];
   let communs;
   await karma.tourDesPistes(async (t, lire) => {
@@ -105,7 +105,7 @@ async function lireGlobaux(karma) {
 }
 
 // N'écrit que ce qui diffère de `la`, relit, et réessaie une fois. -> true si la machine a tout pris.
-async function ecrireGlobaux(karma, voulus, la) {
+export async function ecrireGlobaux(karma, voulus, la) {
   const ecarts = (modele, de, vers) => cles(modele).filter((id) => de[id] !== vers[id]).map((id) => [id, vers[id]]);
   const communs = ecarts(COMMUNS, la.communs, voulus.communs);
   const pistes = PAR_PISTE.map((m, t) => ecarts(m, la.pistes[t], voulus.pistes[t]));
@@ -128,9 +128,13 @@ async function ecrireGlobaux(karma, voulus, la) {
 
 // Le travail en cours tel qu'on l'entend. `bpm` : le tempo du Mac quand c'est lui qui bat (Synchro cochée), sinon null.
 export async function photographier(karma, { bpm = null } = {}) {
+  const depuis = karma.etat.enchainements;
   await karma.vider();
+  karma.verifierTaBoucle(depuis);
   const globaux = await lireGlobaux(karma);
   const [objet] = await karma.lireObjets({ objets: [0] });
+  await karma.vider();
+  karma.verifierTaBoucle(depuis);
   return { objet: bpm === null ? objet : avecTempo(objet, bpm), globaux };
 }
 
@@ -169,7 +173,7 @@ export const lirePartie = async (karma, n) => (await karma.lireObjets({ objets: 
 
 export const pareils = (a, b) => memeTravail(a.objet, b.objet) && memesGlobaux(a.globaux, b.globaux);
 
-async function arretee(karma) {
+export async function arretee(karma) {
   if (await karma.enLecture()) throw new ErreurSauvegarde('lecture-en-cours', 'Arrête la séquence, puis recommence.');
 }
-const sauvegarde = (karma, objects) => ({ format: 'sloop-backup', version: 1, firmware: karma.etat.machine.version, date: '', objects });
+export const sauvegarde = (karma, objects) => ({ format: 'sloop-backup', version: 1, firmware: karma.etat.machine.version, date: '', objects });

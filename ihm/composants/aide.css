@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* L'appli coupe la sélection partout (Panneau.swift, hors @layer) : ici le texte se sélectionne et se copie. */
+.ai-fenetre, .ai-fenetre * { -webkit-user-select: text; user-select: text; }
+
+@layer layout {
+  .pied .ai-bouton { flex: none; margin: 0; padding: 0 0.625rem; line-height: calc(0.875rem - 2px); background: var(--s2); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r); font-family: inherit; font-size: inherit; cursor: pointer; }
+  .pied .ai-bouton:hover { border-color: var(--fg2); }
+
+  .ai-fenetre { position: fixed; inset: 2.75rem 0 auto; margin: 0 auto; box-sizing: border-box; inline-size: min(96rem, calc(100vw - 1rem)); max-inline-size: none; block-size: calc(100dvb - 3.25rem); max-block-size: calc(100dvb - 3.25rem); padding: 0.5rem 0.75rem; background: var(--s1); color: var(--fg2); border: 1px solid var(--fg3); border-radius: 0.375rem; box-shadow: 0 1rem 3rem #000; overflow: hidden; font-size: 0.9375rem; line-height: 1.4; white-space: normal; }
+  .ai-fenetre:popover-open { display: flex; flex-direction: column; gap: 0.5rem; }
+  .ai-fenetre :is(p, ol, ul, dl, dd, figure, h3, h4, h5) { margin: 0; padding: 0; }
+  .ai-fenetre :is(ol, ul) { list-style: none; }
+  .ai-fenetre p { text-wrap: pretty; }
+  .ai-fenetre > header { display: flex; align-items: baseline; gap: 0.75rem; }
+  .ai-fenetre > header h2 { margin: 0; font-size: 1rem; }
+  .ai-fenetre > header p { color: var(--fg3); }
+  .ai-fermer { margin-inline-start: auto; align-self: center; font-size: 1.125rem; }
+
+  .ai-corps { flex: 1; display: grid; grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0.75rem; min-block-size: 0; }
+  .ai-onglets { display: flex; flex-direction: column; gap: 0.25rem; }
+  .ai-onglet { padding: 0.625rem 0.75rem; background: transparent; color: var(--fg2); border: 1px solid transparent; border-inline-start: 0.25rem solid transparent; border-radius: var(--r); font: 600 0.9375rem / 1.3 var(--texte); text-align: start; cursor: pointer; }
+  .ai-onglet:hover { background: var(--s2); }
+  .ai-onglet[aria-selected="true"] { background: var(--s2); color: var(--fg); border-inline-start-color: #ff7a1a; }
+  .ai-fenetre :is(.ai-onglet, .ai-fiche):focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+  .ai-panneaux { display: grid; grid-template-rows: minmax(0, 1fr); min-block-size: 0; min-inline-size: 0; }
+  .ai-fiche { overflow-y: auto; overscroll-behavior: contain; min-block-size: 0; padding: 0 0.5rem 0.5rem 0.25rem; container: fiche / inline-size; }
+  .ai-fiche:not([hidden]) { display: flex; flex-direction: column; gap: 0.625rem; }
+  /* une colonne de lecture, comme une affiche ; les cases passent côte à côte quand la place y est */
+  .ai-fiche > * { flex: none; box-sizing: border-box; inline-size: min(100%, 62.5rem); margin-inline: auto; }
+
+  .ai-fiche h3 { font: 700 1.75rem / 1.2 var(--texte); color: var(--fg); text-transform: none; }
+  .ai-fiche h4 { font: 700 1.25rem / 1.25 var(--texte); color: var(--fg); text-transform: none; }
+  .ai-fiche h5 { font: 700 0.9375rem / 1.3 var(--texte); color: var(--fg); text-transform: none; }
+  .ai-fenetre b { color: var(--fg); }
+  .ai-tete p { color: var(--fg2); font-size: 1.0625rem; }
+  .ai-lu { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* les cases numérotées */
+  .ai-fenetre .ai-cases { display: flex; flex-direction: column; gap: 0.625rem; }
+  .ai-case { container: case / inline-size; display: flex; flex-direction: column; gap: 0.75rem; min-inline-size: 0; padding: 0.75rem; background: var(--s2); border-radius: 0.75rem; }
+  .ai-case > header { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; column-gap: 0.625rem; }
+  .ai-case > header > :not(.ai-num) { grid-column: 2; }
+  .ai-case > header > p { color: var(--fg3); font-size: 1rem; }
+  .ai-num { grid-row: span 2; align-self: start; display: grid; place-content: center; inline-size: 2.25rem; aspect-ratio: 1; border-radius: 50%; background: #ff7a1a; color: #fff; font-size: 1.375rem; font-weight: 700; box-shadow: 0 0 0 3px #fff; margin: 3px; }
+  .ai-milieu, .ai-bas { min-inline-size: 0; }
+  .ai-milieu:empty, .ai-bas:empty { display: none; }
+
+  .ai-dessin { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
+  .ai-facade { display: block; inline-size: 100%; max-inline-size: 34rem; block-size: auto; }
+  .ai-facade text { font-family: var(--texte); }
+  .ai-dessin figure { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; }
+  .ai-dessin figcaption { color: #ff7a1a; font-weight: 700; font-size: 1.0625rem; }
+  /* à leur taille exacte : réduits, les A de la machine se lisent comme des R */
+  .ai-ecran { box-sizing: content-box; inline-size: 240px; block-size: auto; aspect-ratio: 1; flex: none; image-rendering: pixelated; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; }
+
+  /* la bande : ce que tu entends, puis A B C D */
+  .ai-bande { display: grid; gap: 0.625rem; }
+  .ai-entends { display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0; }
+  .ai-entends > p { font-weight: 700; color: var(--fg); }
+  .ai-entends.ai-muette > p { color: #ff7a1a; }
+  .ai-fenetre .ai-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
+  .ai-places li { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+  .ai-lettre { align-self: start; inline-size: 1.75rem; border-radius: 0.3125rem; background: var(--c); font-weight: 700; text-align: center; }
+  .ai-carte { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.125rem; box-sizing: border-box; block-size: 5.25rem; min-inline-size: 0; padding: 0.375rem 0.5rem 0.25rem; background: #0d0e10; border: 2px solid var(--c); border-radius: 0.625rem; }
+  .ai-carte b { color: var(--c); font-size: 0.875rem; line-height: 1.2; }
+  .ai-barres { flex: 1; align-self: stretch; display: flex; align-items: flex-end; gap: 6%; min-block-size: 0; }
+  .ai-barres i { flex: 1; block-size: calc(var(--v) * 100% / 6); border-radius: 2px; background: var(--c); }
+  .ai-vide { justify-content: center; background: transparent; border: 2px dashed #5a5d66; color: #8b8e98; }
+  .ai-fenetre .ai-allume { border: 2px solid #fff; box-shadow: 0 0 0 3px #fff; }
+  .ai-bande { padding: 3px; }
+
+  .ai-fenetre .ai-tour { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.625rem; }
+  .ai-tour li { display: grid; min-inline-size: 0; }
+  .ai-tour .ai-points { place-content: center; font-size: 2rem; font-weight: 700; color: var(--fg3); }
+
+  /* « une chanson » */
+  .ai-chanson { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.875rem 1rem 1rem; background: var(--s2); border: 2px solid #4a4d55; border-radius: 0.875rem; }
+  .ai-chanson > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+  .ai-chanson > header h4 { font-size: 1.625rem; }
+  .ai-chanson > header p { color: var(--fg3); font-size: 1.0625rem; }
+  .ai-chanson .ai-places { padding: 3px; gap: 1rem; }
+  .ai-chanson .ai-carte { block-size: 8rem; }
+  .ai-chanson .ai-carte b { font-size: 1.0625rem; }
+
+  /* « une autre chanson » */
+  .ai-fenetre .ai-faux-bouton { box-sizing: border-box; inline-size: min(100%, 20rem); padding: 0.625rem 1rem; background: #ff7a1a; color: #17181b; border-radius: 0.5rem; font-size: 1.0625rem; font-weight: 700; text-align: center; }
+  .ai-machines { display: grid; gap: 0.75rem; }
+  .ai-machines section { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
+  .ai-machines .ai-places { padding: 3px; }
+  .ai-fenetre .ai-mac { display: flex; flex-direction: column; gap: 0.5rem; padding: 3px; }
+  .ai-mac li { padding: 0.625rem 0.875rem; background: #0d0e10; color: var(--fg); border: 2px solid #5a5d66; border-radius: 0.625rem; font-weight: 700; }
+
+  /* « huit touches » */
+  .ai-huit { padding: 0.75rem; background: var(--s2); border-radius: 0.75rem; }
+  .ai-huit .ai-facade { max-inline-size: 38rem; margin-inline: auto; }
+  .ai-gestes { display: grid; gap: 0.625rem; }
+  .ai-gestes section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.75rem; min-inline-size: 0; padding: 0.75rem 1rem; background: var(--s2); border-radius: 0.75rem; }
+  .ai-gestes p:not(.ai-message) { grid-column: 1 / -1; }
+  .ai-fenetre .ai-message { padding: 0.25rem 0.75rem; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; color: #fff; font: 700 1rem / 1.3 ui-monospace, Menlo, monospace; }
+
+  /* « l'écran dit » */
+  .ai-fenetre .ai-messages { display: grid; gap: 0.625rem; }
+  .ai-messages > div { display: flex; align-items: center; gap: 1rem; min-inline-size: 0; padding: 0.75rem 1rem; background: var(--s2); border-radius: 0.75rem; }
+  .ai-messages dt { flex: none; box-sizing: border-box; inline-size: 10rem; padding: 0.625rem 0.25rem; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; color: #fff; font: 700 1.125rem / 1.3 ui-monospace, Menlo, monospace; text-align: center; }
+  .ai-messages dd { display: flex; flex-direction: column; gap: 0.125rem; min-inline-size: 0; font-size: 1rem; }
+
+  /* un seul encart, à la fin */
+  .ai-encart { padding: 0.75rem 1rem; background: #2b2520; border-radius: 0.75rem; color: var(--fg); font-size: 1.0625rem; }
+  .ai-fenetre .ai-encart b { color: #ffb27a; }
+
+  /* case large (une seule colonne) : la façade et l'écran côte à côte, ce que tu entends à gauche de A à D */
+  @container case (min-width: 44rem) {
+    .ai-dessin { flex-direction: row; justify-content: space-evenly; }
+    .ai-facade { flex: 1; min-inline-size: 0; }
+    .ai-bande { grid-template-columns: minmax(0, 1.6fr) minmax(0, 4fr); align-items: end; gap: 1.5rem; }
+    .ai-tour { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .ai-machines { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1.5rem; }
+  }
+
+  /* fenêtre large : les trois cases côte à côte, leurs dessins et leurs bandes alignés */
+  @container fiche (min-width: 62rem) {
+    .ai-fiche > :is(.ai-cases, .ai-messages) { inline-size: 100%; }
+    .ai-fenetre .ai-cases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto; row-gap: 0; }
+    .ai-case { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0.75rem; }
+    .ai-milieu:empty, .ai-bas:empty { display: block; }
+    .ai-fenetre .ai-messages, .ai-gestes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ai-fiche > .ai-gestes { inline-size: 100%; }
+  }
+}

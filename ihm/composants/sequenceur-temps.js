@@ -47,6 +47,13 @@ export function pasLePlusProche(g, p) {
 export const caseDuPas = (g, k) => (k * g.enjambee) % g.longueur;
 export const tourDuPas = (g, k) => Math.floor(k / g.longueur);
 
+/* Un bloc de chanson ou de chaîne commence sur une barre, et la machine le dit juste après (USB) : `noires`, depuis START,
+   à l'arrivée de son message. -> la noire de cette barre, ou null si l'on en est trop loin pour que ce soit un bloc. */
+export function debutDeBloc(noires) {
+  const barre = Math.floor((noires + 0.5) / 4) * 4;
+  return noires - barre <= 1 ? Math.max(0, barre) : null;
+}
+
 // L'heure d'une impulsion, l'impulsion d'une heure, d'après le dernier événement `horloge` du pont.
 export const impulsionA = (h, ms) => h.compte + ((ms - h.heure) * h.bpm * PAR_TEMPS) / 60000;
 export const heureDe = (h, p) => h.heure + ((p - h.compte) * 60000) / (h.bpm * PAR_TEMPS);

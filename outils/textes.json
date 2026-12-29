@@ -501,7 +501,7 @@
     "global.-.SAVE": {
       "nom": "Enregistrer section",
       "nomLong": "Enregistrer dans la section visée",
-      "aide": "Ne fait rien depuis l’ordinateur. Pour garder ton travail dans une partie, ouvre Morceaux dans la barre du haut.",
+      "aide": "Ne fait rien depuis l’ordinateur. Pour sauver ta boucle dans A à D, ouvre Chanson dans la barre du haut.",
       "source": "ui_input.c edit_param G_SAVE ; editor.c ED_SET ; composants/barre.js",
       "type": "action",
       "effet": "Sur la machine seulement, deux crans : écrit la boucle dans la section A à D visée. Aucune page ne l’affiche. Écrire la valeur par USB ne déclenche rien."
@@ -3470,22 +3470,22 @@
       "titre": "Lecture",
       "quoi": "Lance ou arrête les séquences des quatre pistes ensemble.",
       "essayer": "Pose quelques frappes sur la batterie, puis clique {Lecture}.",
-      "attention": "Pendant la lecture, tu ne peux ni charger ni ranger une partie. Arrête-la d’abord.",
+      "attention": "Pendant la lecture, tu ne peux ni charger ni sauver une boucle. Arrête-la d’abord.",
       "machine": "bouton PLAY",
       "source": "GUIDE §2 ; composants/barre.js"
     },
     "parties": {
-      "titre": "Parties A à D",
-      "quoi": "Quatre morceaux rangés dans le FM-1. Il les garde même éteint, et sait les jouer l’un après l’autre.",
-      "essayer": "Ouvre {Morceaux} et range ton travail dans une partie vide.",
-      "attention": "Charger une partie remplace ton travail en cours. ⌘Z le remet.",
+      "titre": "Boucles A à D",
+      "quoi": "Quatre boucles sauvées dans le FM-1. Il les garde même éteint.",
+      "essayer": "Ouvre {Chanson} et sauve ta boucle dans A, B, C ou D.",
+      "attention": "Charger une boucle remplace la tienne. ⌘Z la remet.",
       "i": true,
       "source": "appli : README ; GUIDE §13"
     },
     "morceaux": {
-      "titre": "Morceaux",
-      "quoi": "Tes morceaux gardés sur le Mac, autant que tu veux. Le FM-1, lui, n’en retient que quatre.",
-      "essayer": "Garde celui-ci sous un nom, change tout, puis recharge-le.",
+      "titre": "Chanson",
+      "quoi": "Tes boucles, leur ordre, et les chansons gardées sur le Mac.",
+      "essayer": "Sauve ta boucle en A, puis ajoute A à la chanson.",
       "source": "appli : README ; composants/morceaux.js"
     },
     "wav": {
@@ -3498,7 +3498,7 @@
     "page-blanche": {
       "titre": "Page blanche",
       "quoi": "Tout repart comme sur un FM-1 neuf : sons de départ, aucune note, 90 BPM.",
-      "essayer": "Garde d’abord ton travail dans {Morceaux} si tu veux le retrouver plus tard.",
+      "essayer": "Garde d’abord ta boucle dans {Chanson} si tu veux la retrouver plus tard.",
       "machine": "SAVE > TOOLS > NEW",
       "source": "ui_input.c project_new ; outils/page-blanche.mjs"
     },

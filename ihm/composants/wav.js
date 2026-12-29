@@ -203,12 +203,16 @@ export function monter(racine, ctx) {
         await couper(avant.map((x, t) => (passe.t === null ? x : t !== passe.t)), avant);
         await appeler('wav.passe.debut', { impulsions });
         if (moi.annule) break;
+        const enchainements = karma.etat.enchainements;
         await appeler('tempo.lecture', { joue: true });
         const depart = performance.now();
         minuterie = setInterval(() => { barre.value = i + Math.min(0.95, (performance.now() - depart) / 1000 / (secondes(impulsions) + 1)); }, 200);
         await appeler('wav.passe.jouer', { nom: passe.nom });
         clearInterval(minuterie);
         await appeler('tempo.lecture', { joue: false });
+        await karma.vider();
+        // en SONG, chaque passage jouerait la chanson, avec ses Mute à elle : les fichiers ne seraient pas des pistes
+        if (karma.etat.enchainements !== enchainements) throw new Error('Le FM-1 est en SONG : repasse en LOOP (HOME, SAVE, puis OCT−), puis recommence.');
         faites++;
       }
     } catch (e) {

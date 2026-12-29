@@ -447,7 +447,7 @@ try {
   verifier(egal(await machine(0), avantEffacer), 'effacement annulé');
   await page.eval(() => window.fm1.ctx.karma.regler(0, 29, 40));
   await calme(200);
-  verifier(await page.eval(() => document.querySelectorAll('#seq .sq-rangee').length === 2 && document.querySelectorAll('#seq [data-i]').length === 40), '40 pas : deux rangées');
+  verifier(await page.eval(() => document.querySelectorAll('#seq .sq-rangee').length === 2 && document.querySelectorAll('#seq [data-i]').length === 40), '40 pas : deux sauvées');
   await page.eval(() => window.fm1.ctx.karma.regler(0, 29, 16));
   await calme();
 
@@ -940,7 +940,7 @@ try {
         && noires.every((t) => { const c = r(t).x + r(t).width / 2; return !clair(t) && r(t).bottom <= r(blanches[0]).top + 1 && blanches.some((b) => Math.abs(r(b).right - c) < 1.5); });
     }), `${l} × ${h} : 27 touches lues comme un clavier (noires en quinconce au-dessus des blanches)`);
     verifier(!f.coupes.length, `${l} : noms rognés ${f.coupes}`);
-    verifier(f.potards === 8 && f.places && f.ordre === '0,1,2,3,4,5,6,7,8,9,10,11' && ['3,3,3,3', '6,6'].includes(f.parRangee), `${l} : disposition de la façade (${f.potards} potards, rangées ${f.parRangee})`);
+    verifier(f.potards === 8 && f.places && f.ordre === '0,1,2,3,4,5,6,7,8,9,10,11' && ['3,3,3,3', '6,6'].includes(f.parRangee), `${l} : disposition de la façade (${f.potards} potards, sauvées ${f.parRangee})`);
     const e = await page.eval(() => {
       const zone = document.querySelector('.cl-touches').getBoundingClientRect();
       const t = document.querySelector('.cl-plage b').getBoundingClientRect();
@@ -1089,8 +1089,8 @@ try {
   const d0 = await direct();
   verifier(/^Gardé à \d\d:\d\d$/.test(d0.texte), `état de la copie : ${d0.texte}`);
   verifier(await page.eval(() => document.querySelector('.sv-voir').textContent === 'Sauvegardes (0)' && document.querySelector('.sv-sauver').textContent === 'Garder une version'), 'compteur : aucune version gardée à la main');
-  verifier(await page.eval(() => /revenir en arrière.*prends Morceaux/.test(document.querySelector('.sv-role')?.textContent ?? '') && !/sloop|éditeur web/.test(document.querySelector('.sv-boite').textContent)), 'Sauvegardes : à quoi il sert et quand prendre Morceaux, sans jargon');
-  verifier(await page.eval(() => /prends Sauvegardes/.test(document.querySelector('.mx-menu header p').textContent)), 'Morceaux : à quoi il sert et quand prendre Sauvegardes');
+  verifier(await page.eval(() => /revenir en arrière.*prends Chanson/.test(document.querySelector('.sv-role')?.textContent ?? '') && !/sloop|éditeur web/.test(document.querySelector('.sv-boite').textContent)), 'Sauvegardes : à quoi il sert et quand prendre Chanson, sans jargon');
+  verifier(await page.eval(() => /prends Sauvegardes/.test(document.querySelector('.mx-menu header p').textContent)), 'Chanson : à quoi elle sert et quand prendre Sauvegardes');
   // Un réglage, puis une minute passe : la copie part seule, les marques « modifié » restent.
   const lireAuto = () => page.eval(async () => { const { pont } = window.fm1.ctx; const f = (await pont.appeler('fichiers.lister')).find((x) => x.auto); return (await pont.appeler('fichiers.lire', { nom: f.nom })).date; });
   const avantAuto = await lireAuto();
@@ -1156,14 +1156,14 @@ try {
   verifier(!egal(await lire(), avant), 'état modifié');
   await page.clic('.sv-voir');
   await page.jusqua((s) => document.querySelector(`${s} .sv-diff`)?.textContent.startsWith('Diffère'), 20000, li).catch(() => {});
-  verifier(await page.eval((s) => /Diffère de la machine : .*Projet en cours/.test(document.querySelector(`${s} .sv-diff`).textContent), li), 'ce qui diffère est dit');
+  verifier(await page.eval((s) => /Diffère de la machine : .*Ta boucle/.test(document.querySelector(`${s} .sv-diff`).textContent), li), 'ce qui diffère est dit');
   await page.clic(`${li} .sv-restaurer`);
   verifier(await page.eval((s) => document.querySelectorAll(`${s} input[name="sv-partie"]`).length >= 7, li), 'choix des parties');
   await page.clic(`${li} .sv-go`);
   await page.jusqua(() => document.querySelector('dialog.confirmation[open]') !== null);
   const dit = await page.eval(() => document.querySelector('dialog.confirmation').textContent);
   verifier(await page.eval(() => { const d = document.querySelector('dialog.confirmation'); const b = d.getBoundingClientRect(); return b.bottom <= innerHeight && [...d.querySelectorAll('p')].every((p) => { const r = p.getBoundingClientRect(); return r.width > b.width * 0.8 && r.left >= b.left && r.right <= b.right && r.top >= b.top; }); }), 'confirmation lisible : phrases sur toute la largeur, dans la fenêtre');
-  verifier(/Sera remplacé.*Projet en cours.*Partie A/.test(dit), 'dit ce qui sera remplacé');
+  verifier(/Sera remplacé.*Ta boucle.*Boucle A/.test(dit), 'dit ce qui sera remplacé');
   verifier(/Ne sera pas remplacé : les échantillons.*réglages de branchement \(synchro,.*potards/.test(dit) && /Avant restauration/.test(dit), `dit ce qui ne le sera pas`);
   verifier(await page.eval(() => !document.querySelector('.sv-branchement').checked), 'case « reprendre les réglages de branchement », décochée');
   // Pendant l'écriture : fenêtre non fermable, appli « occupée », synchro reposée ensuite.
@@ -1198,7 +1198,7 @@ try {
   verifier(egal(apresR, avant), `état identique après restauration (CRC de ${avant.length} objets) : ${apresR.filter((x, k) => x !== avant[k])} au lieu de ${avant.filter((x, k) => x !== apresR[k])}`);
   verifier(egal(await annexes(), an0), 'pas, verrous, réglages des quatre pistes et globaux identiques');
   verifier((await fichiers()).some((f) => f.titre.startsWith('Avant restauration') && !f.auto), '« Avant restauration » écrite, hors des automatiques');
-  verifier(await page.eval(() => [...document.querySelectorAll('.sv-section h3')].map((e) => e.textContent).join() === 'Versions,Automatiques' && document.querySelector('.sv-voir').textContent === 'Sauvegardes (1)'), 'liste rangée en « Versions » et « Automatiques », une seule version comptée');
+  verifier(await page.eval(() => [...document.querySelectorAll('.sv-section h3')].map((e) => e.textContent).join() === 'Versions,Automatiques' && document.querySelector('.sv-voir').textContent === 'Sauvegardes (1)'), 'liste sauvée en « Versions » et « Automatiques », une seule version comptée');
   verifier(await page.eval(() => window.__options.branchement === false), 'branchement non repris sans la case');
   verifier(egal(await page.eval(() => window.__pendant), { closedby: 'none', bouton: true, ouverte: true }), 'pendant la restauration, fenêtre non fermable');
   verifier(egal(await page.eval(() => window.__clavier), { z: true, tab: false, rejoue: false }), `pendant la restauration, ⌘Z ne passe pas, Tab oui : ${await page.eval(() => JSON.stringify(window.__clavier))}`);
@@ -1424,14 +1424,14 @@ try {
   const attendreMessage = (re) => page.jusqua((r) => new RegExp(r).test(document.getElementById('messages')?.textContent ?? ''), 20000, re);
   const branchement = () => page.eval(() => [13, 33].map((i) => window.fm1.ctx.karma.etat.globaux[i]).join());
 
-  // Charger la partie A
+  // Charger la boucle A
   const travail = await crc(0);
   await bouton('A');
   await confirmer();
-  await attendreMessage('Partie A chargée');
+  await attendreMessage('Boucle A chargée');
   await calme(600);
   const chargee = await crc(0);
-  verifier(chargee !== travail, 'partie A chargée');
+  verifier(chargee !== travail, 'boucle A chargée');
   // Le projet note aussi l'un de ces réglages : on les change, on vérifie qu'ils restent, puis on les repose avant
   // de comparer les CRC.
   const [sync0, canal0] = (await branchement()).split(',').map(Number);
@@ -1441,11 +1441,11 @@ try {
   await defaire();
   const gardes = await branchement();
   await poser(sync0, canal0);
-  verifier(await crc(0) === travail, '⌘Z après « Charger la partie A » : le travail en cours revient (CRC)');
+  verifier(await crc(0) === travail, '⌘Z après « Charger la boucle A » : ta boucle revient (CRC)');
   verifier(gardes === reglages, `réglages de branchement gardés (${gardes} / ${reglages})`);
   verifier(egal(await page.eval(() => window.__appels), ['true:', 'false:true']), `l’appli est dite occupée pendant l’écriture (${await page.eval(() => window.__appels.join(' '))})`);
   await defaire(true);
-  verifier(await crc(0) === chargee, '⇧⌘Z : la partie A revient');
+  verifier(await crc(0) === chargee, '⇧⌘Z : la boucle A revient');
 
   // Lecture en cours : refus clair, rien de perdu
   await page.eval(() => window.fm1.ctx.pont.appeler('tempo.lecture', { joue: true }));
@@ -1457,18 +1457,19 @@ try {
   await defaire();
   verifier(await crc(0) === travail, 'à l’arrêt, la même annulation passe encore');
 
-  // Ranger dans la partie B
+  // Ranger dans la boucle B
   const partieB = await crc(3);
   await page.clic('.mx-bouton');
   await page.jusqua(() => document.querySelector('.mx-menu:popover-open') !== null);
+  await page.jusqua(() => document.querySelector('.mx-ranger-en[data-partie="2"]') !== null);
   await page.clic('.mx-ranger-en[data-partie="2"]');
   await confirmer();
-  await attendreMessage('Rangé dans la partie B');
+  await attendreMessage('Sauvée dans B');
   await calme(600);
   const rangee = await crc(3);
-  verifier(rangee !== partieB, 'rangé dans la partie B');
+  verifier(rangee !== partieB, 'sauvé dans la boucle B');
   await defaire();
-  verifier(await crc(3) === partieB, '⌘Z après « Ranger dans la partie B » : son ancien contenu revient (CRC)');
+  verifier(await crc(3) === partieB, '⌘Z après « Sauver dans la boucle B » : son ancien contenu revient (CRC)');
   await defaire(true);
   verifier(await crc(3) === rangee, '⇧⌘Z : le rangement revient');
   verifier(await crc(0) === travail, 'le travail en cours n’a pas bougé');
@@ -1533,13 +1534,13 @@ try {
   await page.eval(() => { const c = document.querySelector('.mx-champ'); c.focus(); c.value = 'Retouche'; });
   await page.frapper('Enter', { texte: '\r' });
   await page.jusqua(() => document.activeElement?.matches('.mx-charger'));
-  verifier(await espace(), 'morceau nommé puis Espace : lecture');
+  verifier(await espace(), 'chanson nommée puis Espace : lecture');
   await arret();
   await page.clic('.mx-renommer');
   await page.jusqua(() => document.activeElement?.matches('.mx-champ-renommer'));
   await page.frapper('Enter', { texte: '\r' });
   await attendre(300);
-  verifier(await espace() && !await page.eval(() => document.querySelector('.mx-champ-renommer')), 'morceau renommé puis Espace : lecture, le champ ne revient pas');
+  verifier(await espace() && !await page.eval(() => document.querySelector('.mx-champ-renommer')), 'chanson renommée puis Espace : lecture, le champ ne revient pas');
   await arret();
   await page.eval(() => document.querySelector('.mx-menu').hidePopover());
 

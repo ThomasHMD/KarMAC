@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// La barre du haut : connexion, son vers le Mac, clavier, synchro, BPM, Lecture, projets (parties A à D),
+// La barre du haut : connexion, son vers le Mac, clavier, synchro, BPM, Lecture, les boucles A à D,
 // annuler et rétablir, « modifié depuis la sauvegarde », processeur.
 import { image } from '../image.js';
 import { poserTexte } from '../texte.js';
@@ -94,14 +94,14 @@ export function monter(racine, ctx) {
 
   const parties = elt('div', 'seg parties');
   parties.setAttribute('role', 'group');
-  parties.setAttribute('aria-label', 'Projets : charger la partie A, B, C ou D');
+  parties.setAttribute('aria-label', 'Charger la boucle A, B, C ou D');
   const boutons = PARTIES.map((lettre, k) => {
-    const b = bouton(lettre, 'btn mini', `Charger la partie ${lettre}`);
+    const b = bouton(lettre, 'btn mini', `Charger la boucle ${lettre}`);
     b.addEventListener('click', () => charger(k + 1));
     return b;
   });
   parties.append(...boutons);
-  const morceaux = elt('span', 'morceaux-ici');       // « Morceaux » et « Page blanche » : composants/morceaux.js
+  const morceaux = elt('span', 'morceaux-ici');       // « Chanson » et « Page blanche » : composants/morceaux.js
   const wav = elt('span', 'wav-ici');                 // « WAV » : enregistrer le son, composants/wav.js
 
   // La sortie du son et le clavier MIDI : choisis une fois, rarement revus. Un menu, pas deux listes dans la barre.
@@ -131,7 +131,7 @@ export function monter(racine, ctx) {
   modules.push([grand, 'sequenceur']);
   for (const [el, id] of modules) lier(el, id, { bouton: false });
   lier(vu, 'volume-mac', { bouton: false });
-  const libParties = elt('span', 'lib-parties', 'Partie');
+  const libParties = elt('span', 'lib-parties', 'Boucle');
   const iSynchro = lier(elt('span'), 'synchro');
   const iParties = lier(libParties, 'parties');
 
@@ -178,39 +178,8 @@ export function monter(racine, ctx) {
   annuler.addEventListener('click', () => histoire.annuler());
   refaire.addEventListener('click', () => histoire.refaire());
 
-  const objets = async (ids) => {
-    const liste = await karma.lireObjets({ objets: ids });
-    return { format: 'sloop-backup', version: 1, firmware: karma.etat.machine.version, objects: liste };
-  };
-  const remettre = async (photo, ids) => karma.restaurer(photo, { objets: ids });
-
-  async function charger(n) {
-    const lettre = PARTIES[n - 1];
-    if (!karma.etat.connecte) return dire('Branche le FM-1.');
-    if (!karma.etat.projets[n - 1]) return dire(`La partie ${lettre} est vide.`);
-    const { joue } = ctx.lecture;
-    if (!await confirmer({
-      titre: joue ? `Le FM-1 joue. L’arrêter et charger la partie ${lettre} ?` : `Charger la partie ${lettre} ?`,
-      texte: 'Elle remplace le travail en cours des quatre pistes. ⌘Z le remet.', ok: joue ? `Arrêter et charger ${lettre}` : `Charger ${lettre}`,
-    })) return;
-    if (!await ctx.lecture.arreter()) return;
-    // Un travail à la fois : un geste fait pendant le chargement attend, au lieu d'être perdu.
-    await histoire.enFile(async (ouverte) => {
-      await ouverte?.calcul;
-      try {
-        await karma.vider();
-        const avant = await objets([0, 1]);
-        await karma.chargerProjet(n);
-        let apres = null;
-        histoire.ajouter({
-          libelle: `Charger la partie ${lettre}`,
-          annuler: async () => { apres = await objets([0, 1]); await remettre(avant, [0]); },
-          refaire: async () => { await remettre(apres, [0]); },
-        });
-        dire(`Partie ${lettre} chargée.`, 'ok');
-      } catch (e) { dire(e.message, 'erreur'); }
-    });
-  }
+  // Le même chemin que « Charger » dans la fenêtre Chanson : état d'avant gardé sur le Mac, relecture, un seul ⌘Z.
+  const charger = (n) => ctx.morceaux?.chargerBoucle(n);
 
   /* ---- affichage ---- */
 
@@ -278,7 +247,7 @@ export function monter(racine, ctx) {
     lecture.disabled = !la;
     boutons.forEach((b, i) => {
       b.classList.toggle('vide', k.connecte && !k.projets[i]);
-      const pourquoi = !la ? 'Branche le FM-1.' : k.connecte && !k.projets[i] ? 'Cette partie est vide. Ouvre Morceaux pour y ranger ton travail.' : '';
+      const pourquoi = !la ? 'Branche le FM-1.' : k.connecte && !k.projets[i] ? 'Cette boucle est vide. Ouvre Chanson pour y sauver la tienne.' : '';
       griser(b, pourquoi);
       info(b, pourquoi);
     });

@@ -1,24 +1,35 @@
-# v2.1.2: the real cause of the crackle / la vraie cause du crépitement
+# v2.2.0: a song editor / un éditeur de chansons
 
 *🇫🇷 Version française plus bas.*
 
-v2.1.1 announced that the crackle was gone. It was not: I had found the symptom, not the cause, and restarting the audio after each save changed nothing when the FM-1 was busy. Sorry about that. If you use v2.1.0 or v2.1.1, update.
+On the FM-1, a song is loops played one after the other. KarMAC now edits it in one window, opened with the **Chanson** button. It replaces the **Morceaux** menu, and what you had kept there is still listed, as loops.
 
-**The cause.** When a sequence and held notes push the FM-1 to its limit, its USB audio arrives late. macOS reads it on schedule anyway, with a margin of 1.5 ms. What has not arrived yet is replaced by what was playing exactly 250 ms earlier: hundreds of tiny slices of old sound.
+**What you can do**
 
-**The fix**
+- See what your loop and loops A to D contain: notes, drums and sound names
+- Load a loop from A to D, store yours there, or empty it
+- Set the order and the length of each block with the mouse (or Option and arrow keys). KarMAC sends it to the FM-1 when you pause, and ⌘Z takes it back
+- Keep whole songs on the Mac under a name (your loop, A to D and the order), with no limit on their number. KarMAC shows the current song and says when it has changed since you kept it; keeping it again updates it, and the old version goes to the Mac's Trash. A single loop can still be kept on its own
+- Leave the window open while you work on the FM-1: it follows what you store or change there. If the cable comes out in the middle of a write, KarMAC checks what was written when you plug it back in and offers to put everything back in one click
+- Open **Aide** (help): eight illustrated pages, one per thing you want to do on the FM-1 (a second loop, back to the verse, a chain, SONG 1 to 3…), with KARMA's own screens
 
-- KarMAC now reads the FM-1 about 16 ms later, so late audio has time to arrive
-- What the FM-1 never delivered is filled with a piece of the sound just played, chosen where it matches best and faded in. It is picked to avoid repeating a drum hit
-- Listening and WAV recording now share a single audio input. Two of them disturbed each other, and the recordings had gaps you could not hear while playing
-- Pressing Stop in KarMAC could replay the last quarter of a second, drum hit included. KARMA saves the project right after a stop sent by the Mac, and macOS then returns a full 250 ms of old sound. KarMAC now mutes it, while listening and in recordings. The real sound of that moment is lost, so a long reverb tail keeps a short dip
-- KarMAC no longer restarts its audio by itself: no more 0.2 s silences, and the orange microphone light stays steady
+**Fixes.** While the FM-1 was playing a song:
 
-**The price.** The sound reaches the Mac's speakers about 26 ms after the FM-1, up from about 10.
+- the automatic copy kept the loop that was playing instead of yours
+- ⌘Z could act on the wrong loop
+- the track-by-track WAV recorded the song
+- the playhead did not follow the loops
 
-**Checked** on my FM-1: sequence with 18 held notes, WAV takes, then sounds heavy enough to overload it for 18 seconds (68 gaps filled). No old sound and no silence while playing. The echo after Stop was checked on track-by-track recordings.
+KarMAC now waits for Stop before copying or undoing, and track-by-track recording asks you to go back to LOOP mode.
 
-`FM-1 --pilote etat` now reports `trous` (old sound returned by macOS), `raccords` (gaps filled), `vides` (silences) and `echos` (echoes muted after a stop).
+**What KARMA does not let the Mac do**
+
+- Switch to SONG mode. On the FM-1, press HOME, SAVE, OCT−: the screen says SONG MODE. Then start playback
+- Read SONG 1 to 3
+- Stop the song at its end when you start it from KarMAC: it starts over until you press Stop
+- Give each loop of a song its own tempo: KARMA keeps the current one, and may write it into the loops it plays. KarMAC shows the tempo of each loop and warns you when they differ
+
+**Checked** on the built-in simulator. The song window has not been tried on a real FM-1 yet.
 
 Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Tools).
 
@@ -26,22 +37,33 @@ Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Too
 
 ## 🇫🇷 En français
 
-La v2.1.1 annonçait la fin du crépitement. C'était faux : j'avais trouvé le symptôme, pas la cause, et relancer l'écoute après chaque sauvegarde ne changeait rien quand le FM-1 était chargé. Désolé. Si tu utilises la v2.1.0 ou la v2.1.1, mets à jour.
+Sur le FM-1, une chanson, ce sont des boucles jouées à la suite. KarMAC la modifie maintenant dans une fenêtre, ouverte par le bouton **Chanson**. Elle remplace le menu **Morceaux**, et ce que tu y avais gardé reste dans la liste, comme boucles.
 
-**La cause.** Quand une séquence et des notes tenues poussent le FM-1 à bout, son son USB arrive en retard. macOS le lit quand même à l'heure prévue, avec 1,5 ms de marge. Ce qui n'est pas encore arrivé est remplacé par ce qui jouait exactement 250 ms plus tôt : des centaines de minuscules morceaux de vieux son.
+**Ce que tu peux faire**
 
-**Le correctif**
+- Voir ce que contiennent ta boucle et les boucles A à D : notes, batterie et noms des sons
+- Charger une boucle de A à D, y sauver la tienne, ou la vider
+- Régler l'ordre et la durée de chaque bloc à la souris (ou Option et les flèches). KarMAC l'envoie au FM-1 quand tu t'arrêtes, et ⌘Z l'annule
+- Garder des chansons entières sur le Mac sous un nom (ta boucle, A à D et l'ordre), sans limite de nombre. KarMAC affiche la chanson en cours et dit si elle a changé depuis que tu l'as gardée ; la garder à nouveau la met à jour, et l'ancienne version va à la Corbeille du Mac. Une boucle seule se garde toujours à part
+- Laisser la fenêtre ouverte pendant que tu travailles sur le FM-1 : elle suit ce que tu y sauves ou y changes. Si le câble se débranche en pleine écriture, KarMAC regarde au rebranchement ce qui a été écrit et propose de tout remettre en un clic
+- Ouvrir **Aide** : huit pages dessinées, une par chose que tu veux faire sur le FM-1 (une deuxième boucle, revenir au couplet, enchaîner, SONG 1 à 3…), avec les vrais écrans de KARMA
 
-- KarMAC lit maintenant le FM-1 environ 16 ms plus tard : le son en retard a le temps d'arriver
-- Ce que le FM-1 n'a jamais livré est comblé par un morceau du son juste passé, choisi là où il ressemble le plus, avec un fondu. Il est pris de façon à ne pas répéter un coup de batterie
-- L'écoute et l'enregistrement WAV partagent une seule entrée audio. À deux, elles se gênaient, et les enregistrements avaient des trous qu'on n'entendait pas en jouant
-- Un appui sur Stop dans KarMAC pouvait faire réentendre le dernier quart de seconde, coup de batterie compris. KARMA sauvegarde le projet juste après un arrêt envoyé par le Mac, et macOS rend alors 250 ms de vieux son. KarMAC le coupe maintenant, à l'écoute comme dans les enregistrements. Le vrai son de ce moment est perdu : une longue réverbération garde un petit creux
-- KarMAC ne relance plus son écoute tout seul : plus de silences de 0,2 s, et le voyant orange du micro reste fixe
+**Corrections.** Pendant que le FM-1 jouait une chanson :
 
-**Le prix.** Le son arrive aux enceintes du Mac environ 26 ms après le FM-1, contre 10 environ avant.
+- la copie automatique gardait la boucle en train de jouer au lieu de la tienne
+- ⌘Z pouvait viser la mauvaise boucle
+- le WAV piste par piste enregistrait la chanson
+- la tête de lecture ne suivait pas les boucles
 
-**Vérifié** sur mon FM-1 : séquence avec 18 notes tenues, prises WAV, puis des sons assez lourds pour le déborder pendant 18 secondes (68 manques comblés). Aucun vieux son, aucun silence pendant le jeu. L'écho après Stop a été vérifié sur des enregistrements piste par piste.
+KarMAC attend maintenant l'arrêt pour copier ou annuler, et l'enregistrement piste par piste demande de revenir en mode LOOP.
 
-`FM-1 --pilote etat` donne maintenant `trous` (vieux son rendu par macOS), `raccords` (manques comblés), `vides` (silences) et `echos` (échos coupés après un arrêt).
+**Ce que KARMA ne laisse pas faire depuis le Mac**
+
+- Passer en mode SONG. Sur le FM-1, appuie sur HOME, SAVE, OCT− : l'écran dit SONG MODE. Lance ensuite la lecture
+- Lire SONG 1 à 3
+- Arrêter la chanson à la fin quand tu la lances depuis KarMAC : elle recommence jusqu'à ce que tu l'arrêtes
+- Donner un tempo à chaque boucle d'une chanson : KARMA garde celui en cours, et peut l'écrire dans les boucles qu'il joue. KarMAC affiche le tempo de chaque boucle et te prévient quand ils diffèrent
+
+**Vérifié** sur le simulateur intégré. La fenêtre Chanson n'a pas encore été essayée sur un vrai FM-1.
 
 Code source seulement : compile-le avec `./installer.sh` (macOS 15 ou plus récent, Command Line Tools).
