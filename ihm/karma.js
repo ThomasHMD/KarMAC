@@ -405,6 +405,21 @@ export function decoderBatterie(a) {   // on(3), lvl(5), rat(5)
 
 /* ---------------------------------------------------------------- la machine */
 
+// Le FM-1 vient de couper son USB un instant (KARMA sauvegarde tout seul à l'arrêt, ou une touche SAVE) : son compteur de
+// paquets USB manqués (STAT, octet 105) monte, d'une dizaine, et jamais autrement. macOS peut alors rendre un son troué
+// jusqu'à une écoute neuve (Guet.swift). `coupure(réponse de STAT)` -> vrai une fois par coupure, et à la première réponse :
+// une coupure a pu passer inaperçue pendant l'ouverture.
+export function creerCoupure() {
+  let vu = null;
+  return (a) => {
+    if (a.length < 110) return false;                      // vieux KARMA : pas de compteur
+    const n = lireU35(a, 105);
+    const oui = vu === null || n > vu;
+    vu = n;
+    return oui;
+  };
+}
+
 // Surcharge : le FM-1 n'arrive plus à calculer tous les sons. Ce qui s'entend n'est pas la même chose des deux côtés : au
 // casque, un demi-tampon perdu (STAT, octet 200) ; par le Mac, un paquet USB trop court (octet 95), qu'une réserve peut
 // éviter. Un accroc isolé (une sauvegarde de la machine) ne compte pas : vraie quand trois des cinq dernières secondes
@@ -1054,6 +1069,7 @@ export class Karma {
     let echecs = 0;
     let tours = 0;
     const surcharge = creerSurcharge();
+    const coupure = creerCoupure();
     const signaler = (valeur) => {
       if (JSON.stringify(valeur) === JSON.stringify(this.etat.surcharge)) return;
       this.etat.surcharge = valeur;
@@ -1069,6 +1085,7 @@ export class Karma {
           echecs = 0;
           const joueMaintenant = lireU35(a, 40) !== 0;
           const bpm = lireU35(a, 45);
+          if (coupure(a) && !joueMaintenant) this.#emettre('coupure', null);   // en lecture : le chien de garde de l'appli
           const { transport } = this.etat;
           this.etat.cpu = lireU35(a, 25) / 256;
           signaler(surcharge(depart + trajet / 2, a, this.#parLeMac));

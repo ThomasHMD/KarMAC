@@ -152,6 +152,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
   };
   const appels = {
     'relais.basculer': ({ marche }) => { etat.relais.marche = marche ?? !etat.relais.marche; },
+    'relais.reprendre': () => {},
     'relais.sortie': ({ uid }) => { etat.relais.sortie = uid; },
     'relais.volume': ({ volume }) => { etat.relais.volume = Math.max(0, Math.min(2, volume)); },
     'micro.reglages': () => {},

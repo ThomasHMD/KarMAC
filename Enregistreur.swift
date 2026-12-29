@@ -11,7 +11,25 @@ private let marge: Int64 = 300_000_000                 // octets laissés libres
 private final class Contexte {
     let anneau: Anneau, gardes: Int
     let depart = Atomic<UInt64>(0)                     // heure machine du premier échantillon
-    init(_ a: Anneau) { anneau = a; gardes = a.canaux }
+    // L'écoute reprise (`Moteur.recaler`) laisse un trou dans le temps : comblé de silence, le reste garde sa place.
+    let reprise = Atomic<Bool>(false)
+    var attendue: UInt64 = 0                           // fil audio : heure machine de la trame qui suit la dernière reçue
+    let taux: Double, rien: UnsafeMutablePointer<Float>, longRien = 4096
+    init(_ a: Anneau, taux: Int) {
+        anneau = a; gardes = a.canaux; self.taux = Double(taux)
+        rien = .allocate(capacity: longRien); rien.initialize(repeating: 0, count: longRien)
+    }
+    deinit { rien.deallocate() }
+    func combler(_ heure: UInt64) {
+        guard attendue > 0, heure > attendue else { return }
+        var n = min(Int((Double(AudioConvertHostTimeToNanos(heure - attendue)) * taux / 1e9).rounded()), Int(3 * taux))
+        while n > 0 {
+            let m = min(n, longRien)
+            guard anneau.place(m) else { return }
+            for k in 0..<gardes { anneau.poser(k, rien, pas: 1, trames: m) }
+            anneau.valider(m); n -= m
+        }
+    }
 }
 
 // Fil audio : ni allocation, ni verrou, ni appel système.
@@ -23,6 +41,9 @@ private let lecteur: AudioDeviceIOProc = { _, _, entree, heure, sortie, _, clien
         guard let premier = canal(src, 0), premier.trames > 0 else { return }
         let n = premier.trames
         if c.depart.load(ordering: .relaxed) == 0 { c.depart.store(heure.pointee.mHostTime, ordering: .releasing) }
+        let h = heure.pointee.mHostTime
+        if c.reprise.exchange(false, ordering: .acquiring) { c.combler(h) }
+        c.attendue = h + AudioConvertNanosToHostTime(UInt64(Double(n) * 1e9 / c.taux))
         guard c.anneau.place(n) else { return }
         for k in 0..<c.gardes {
             guard let s = canal(src, k) else { return }
@@ -45,7 +66,7 @@ final class Capture {
         taux = Int(lire(fm.id, kAudioDevicePropertyNominalSampleRate, Float64(0)).rounded())
         guard taux > 0 else { throw PanneWav(message: "Le Mac n’arrive pas à écouter le FM-1.") }
         brut = try Brut(temp.appendingPathComponent(nom), canaux: Wav.gardes(fm.entrees), capacite: taux * 10)
-        contexte = Contexte(brut.anneau)
+        contexte = Contexte(brut.anneau, taux: taux)
         var s = AudioDeviceCreateIOProcID(fm.id, lecteur, Unmanaged.passUnretained(contexte).toOpaque(), &proc)
         if s == noErr { s = AudioDeviceStart(fm.id, proc) }
         if s != noErr { arreter(); throw PanneWav(message: "Le Mac n’arrive pas à écouter le FM-1 (code \(s)).") }
@@ -67,6 +88,10 @@ final class Capture {
 
     /// À la même cadence.
     var aCadence: Bool { Int(lire(appareil, kAudioDevicePropertyNominalSampleRate, Float64(0)).rounded()) == taux }
+
+    /// Le temps d'une reprise de l'écoute (`Moteur.recaler`).
+    func pause() { if let proc { AudioDeviceStop(appareil, proc) } }
+    func partir() { contexte.reprise.store(true, ordering: .releasing); if let proc { lancer(appareil, proc) } }
 
     /// Arrête l'écoute puis finit le brut.
     func arreter() {
@@ -179,6 +204,9 @@ final class Enregistreur {
         capture?.arreter(); capture = nil
         changement()
     }
+
+    /// À dire avec le résultat d'une prise en direct.
+    func signaler(_ t: String) { if mode == .direct, pertes == nil { pertes = t } }
 
     func annuler() {
         guard mode != nil else { return }
@@ -308,12 +336,26 @@ extension Appli {
         voir()
     }
 
+    /// Une prise ouverte pendant que l'écoute reprend naîtrait décalée : elle attend.
+    private func quandCale(_ fin: @escaping (Any?, String?) -> Void, _ faire: @escaping () throws -> Void) {
+        let limite = Date().addingTimeInterval(4)
+        func voir() {
+            if recalageEnRoute || repriseDue, Date() < limite {
+                RunLoop.main.add(Timer(timeInterval: 0.03, repeats: false) { _ in voir() }, forMode: .common)
+                return
+            }
+            do { try faire() }
+            catch { fin(nil, (error as? PanneWav)?.message ?? (error as? Panne)?.message ?? error.localizedDescription) }
+        }
+        voir()
+    }
+
     func appelerWav(_ nom: String, _ a: [String: Any], _ fin: @escaping (Any?, String?) -> Void) throws {
         func oui() { publier(); fin([:], nil) }
         switch nom {
         case "wav.direct":
             let noms = a["noms"] as? [String] ?? []
-            avecMicro(fin) { [self] in try enregistreur.direct(try fm1(), noms: noms); oui() }
+            avecMicro(fin) { [self] in quandCale(fin) { [self] in try enregistreur.direct(try fm1(), noms: noms); oui() } }
         case "wav.arreter":
             guard enregistreur.mode == .direct else { oui(); return }
             enregistreur.terminer { [self] r in enregistreur.dire(r) }
@@ -327,14 +369,16 @@ extension Appli {
             }
         case "wav.passe.debut":
             guard let n = a["impulsions"] as? Int, n > 0, n < 1_000_000 else { throw Panne(message: "passe : impulsions manquantes") }
-            midi.arreterApres(n)
-            try enregistreur.passe(try fm1())
-            // La queue de la passe d'avant doit s'être tue.
-            attendre(8, fin, { [self] in
-                guard let c = enregistreur.capture, c.heure != 0 else { return false }
-                return c.brut.calmes(0.001) >= c.taux * 2 / 5
-            }) { [self] _ in
-                if enregistreur.capture?.heure == 0 { fin(nil, "Le Mac n’arrive pas à écouter le FM-1.") } else { oui() }
+            quandCale(fin) { [self] in
+                midi.arreterApres(n)
+                try enregistreur.passe(try fm1())
+                // La queue de la passe d'avant doit s'être tue.
+                attendre(8, fin, { [self] in
+                    guard let c = enregistreur.capture, c.heure != 0 else { return false }
+                    return c.brut.calmes(0.001) >= c.taux * 2 / 5
+                }) { [self] _ in
+                    if enregistreur.capture?.heure == 0 { fin(nil, "Le Mac n’arrive pas à écouter le FM-1.") } else { oui() }
+                }
             }
         case "wav.passe.jouer":
             let titre = a["nom"] as? String ?? "Piste"

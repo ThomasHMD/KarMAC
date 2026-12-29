@@ -156,6 +156,7 @@ export function monter(racine, ctx) {
     } catch { return false; } finally { remise = false; }
   }
 
+  ctx.pisteParPiste = () => pisteParPiste();          // la télécommande
   async function pisteParPiste() {
     if (serie || refusSerie()) return;
     fermer();
