@@ -898,36 +898,6 @@ async function retardEtSurcharge() {
     for (let t = 0; t <= 4000; t += 100) r = vieux(t, stat(t / 100, { taille: 100 }));
     verifier(r === null, 'réponse courte (vieux KARMA) : ignorée');
   }
-  { // une coupure USB du FM-1 (sa sauvegarde automatique) : annoncée une fois, jamais pendant la lecture
-    const { creerCoupure } = await import('../ihm/karma.js');
-    const poserU35 = (a, i, v) => { for (let k = 0; k < 5; k++) a[i + k] = Math.floor(v / 2 ** (7 * k)) & 127; return a; };
-    const manques = (n, taille = 246) => poserU35(new Array(taille).fill(0), 105, n);
-    const c = creerCoupure();
-    verifier(c(manques(268)), 'premier compte : une reprise, l’ouverture a pu en cacher une');
-    verifier(!c(manques(268)), 'compte immobile : rien');
-    verifier(c(manques(280)) && !c(manques(280)), 'il monte : une coupure, une seule fois');
-    verifier(!c(manques(3)), 'FM-1 rallumé (le compte repart) : rien');
-    verifier(!creerCoupure()(new Array(100).fill(0)), 'vieux KARMA : rien');
-    const x = await monter({});
-    const vrai = x.pont.sysex;
-    let n = 5; let joue = 0;
-    x.pont.sysex = async (cmd, args, o) => {
-      const r = await vrai(cmd, args, o);
-      if (cmd !== CMD.STAT) return r;
-      const a = manques(n); return poserU35(a, 40, joue);
-    };
-    let annonces = 0;
-    x.karma.sur('coupure', () => { annonces++; });
-    await x.karma.connecter(); await attendre(400);
-    verifier(annonces === 1, 'à l’ouverture : une reprise');
-    annonces = 0; await attendre(400);
-    verifier(annonces === 0, 'au repos : aucune annonce');
-    n = 17; await attendre(400);
-    verifier(annonces === 1, `coupure à l'arrêt : annoncée une fois (${annonces})`);
-    joue = 1; await attendre(300); n = 30; await attendre(400);
-    verifier(annonces === 1, 'en lecture : le chien de garde s’en charge');
-    fermer(x);
-  }
   { // branchée sur karma.js : ce que la machine répond devient etat.surcharge
     const x = await monter({});
     const vrai = x.pont.sysex;

@@ -15,7 +15,7 @@ domaine="gui/$(id -u)"
 construire() {
     local appli="$1" travail="$2"
     mkdir -p "$appli/Contents/MacOS" "$appli/Contents/Resources" "$travail/FM-1.iconset"
-    swiftc -O -swift-version 5 "$ici/main.swift" "$ici/Midi.swift" "$ici/Panneau.swift" "$ici/Essais.swift" "$ici/Maj.swift" "$ici/Prise.swift" "$ici/Enregistreur.swift" "$ici/Guet.swift" -o "$appli/Contents/MacOS/FM-1"
+    swiftc -O -wmo -swift-version 5 "$ici/main.swift" "$ici/Midi.swift" "$ici/Panneau.swift" "$ici/Essais.swift" "$ici/Maj.swift" "$ici/Prise.swift" "$ici/Enregistreur.swift" "$ici/Ecoute.swift" "$ici/Reserve.swift" -o "$appli/Contents/MacOS/FM-1"
     cp "$ici/veille/veille.swift" "$travail/main.swift"       # à deux fichiers, le code de premier niveau va dans main.swift
     swiftc -O -swift-version 5 "$travail/main.swift" "$ici/veille/attente.swift" -o "$appli/Contents/MacOS/FM-1-veille"
     "$appli/Contents/MacOS/FM-1" --icone "$travail/FM-1.iconset"

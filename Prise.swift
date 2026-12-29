@@ -29,10 +29,10 @@ final class Anneau {
         rejetees.add(n, ordering: .relaxed)
         return false
     }
-    func poser(_ c: Int, _ source: UnsafeMutablePointer<Float>, pas: Int, trames n: Int) {
+    func poser(_ c: Int, _ source: UnsafeMutablePointer<Float>, pas: Int, trames n: Int, volumes: UnsafeMutablePointer<Float>? = nil) {
         var i = ecrites.load(ordering: .relaxed) % capacite
         for k in 0..<n {
-            p[i * canaux + c] = source[k * pas]
+            p[i * canaux + c] = volumes.map { source[k * pas] * $0[k] } ?? source[k * pas]
             i += 1
             if i == capacite { i = 0 }
         }

@@ -14,7 +14,7 @@ export function creerPilote(ctx) {
   const etat = () => ({
     connecte: Boolean(karma.etat.connecte), joue: Boolean(ctx.lecture.joue), synchro: Boolean(tempo?.synchro), bpm: karma.etat.globaux[0],
     pistes: karma.etat.pistes.map((_, i) => karma.nomSon(i)), surcharge: karma.etat.surcharge ?? null,
-    relais: relais && { marche: relais.marche, retard: relais.retard, recalages: relais.recalages ?? 0, reparations: relais.reparations ?? 0, trous: relais.trous ?? 0, coupure: relais.coupure ?? 0, volume: relais.volume }, tete: miroir ? { calee: Boolean(miroir.cale), decalage: miroir.decalage } : null, prise: wav?.mode ?? null,
+    relais: relais && { marche: relais.marche, retard: relais.retard, trous: relais.trous ?? 0, raccords: relais.raccords ?? 0, vides: relais.vides ?? 0, echos: relais.echos ?? 0, volume: relais.volume }, tete: miroir ? { calee: Boolean(miroir.cale), decalage: miroir.decalage } : null, prise: wav?.mode ?? null,
   });
   return async (ordre, piste) => {
     if (!ORDRES.includes(ordre)) throw new Error(`ordre inconnu : ${ordre} (${ORDRES.join(', ')})`);

@@ -21,7 +21,9 @@
 //       etat {connecte,
 //             relais:{marche, message, sortie (uid, '' = celle du Mac), sortieMac (nom), sorties:[{uid, nom}],
 //                     volume (0..2), niveau (0..1, de -60 à 0 dB), micro:'ok'|'attente'|'refuse', sature: ''|'ecoute'|'fm1',
-//                     retard (ms du FM-1 à la sortie du Mac ; 0 : relais arrêté), recalages, reparations, trous, coupure (la plus longue reprise, ms) (Guet.swift)},
+//                     retard (ms du FM-1 à la sortie du Mac ; 0 : relais arrêté), trous (rendus par macOS), raccords (son
+//                     manquant comblé), vides (réserve à sec), echos (de l'arrêt, coupés), depuis l'ouverture
+//                     (Ecoute.swift, Reserve.swift)},
 //             clavier:{choisi ('' = automatique, '-' = aucun), auto (nom|null), liste:[nom], branche:nom|null},
 //             tempo:{possible, synchro, bpm, joue (demandé par l'appli ; la machine peut s'être arrêtée depuis : voir
 //                    lecture.js), syncOrigine (SYNC d'avant, 0 INT, 1 USB, 2… ; null : non tenu)},
@@ -30,7 +32,7 @@
 //             maj: null | {tag, date, notes, avant?}  dernière version de KARMA lue sur GitHub (une fois par jour, FM-1
 //                    branché) ; `avant` : version d'avant une mise à jour lancée d'ici, jusqu'à `maj.vu`}
 //   pont.appeler(nom, args) -> Promise
-//       relais.basculer {marche?} (retenu ; false : son sur le FM-1 seul, ni audio ni micro) | relais.reprendre {} (écoute neuve, après une coupure USB du FM-1) | relais.sortie {uid} | relais.volume {volume} | infobulles.reglages {oui}
+//       relais.basculer {marche?} (retenu ; false : son sur le FM-1 seul, ni audio ni micro) | relais.sortie {uid} | relais.volume {volume} | infobulles.reglages {oui}
 //       micro.reglages | clavier.choisir {nom} | clavier.direct {oui} (relié aussi au FM-1 : notes non renvoyées ; retenu) | tempo.synchro {synchro} | tempo.bpm {bpm} | tempo.lecture {joue?}
 //       note {canal (0..15), note (0..127), velocite (0 = relâchée)}
 //       tempo.reposer                            après une restauration des réglages : repose la synchro (case

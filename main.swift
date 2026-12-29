@@ -66,19 +66,30 @@ func sortiePossible(_ a: Appareil) -> Bool { a.sorties > 0 && !porteNomFM1(a) }
 struct Partage {
     var gain: Float = 1, gainActuel: Float = 0
     var crete: Float = 0, creteSortie: Float = 0
-    var tours: UInt64 = 0, surcharges: UInt64 = 0
-    var entree = 0, canauxEntree = 2, sortie = 0
+    var tours: UInt64 = 0, ecoutes: UInt64 = 0, surcharges: UInt64 = 0      // blocs sortis, blocs reçus du FM-1
+    var canauxEntree = 2
+    var pas = 44100.0 / 48000                       // trames du FM-1 par trame de sortie
     // Début de son après un silence : la page cale dessus un PLAY appuyé sur la machine.
     var silence = 0, seuilSilence = 7200            // échantillons de silence en cours ; 150 ms pour armer
     var ticsParTrame = 0.0                          // unités de temps hôte par échantillon
     var debuts: UInt64 = 0, debutHeure: UInt64 = 0
+    // Depuis l'ouverture de l'appli : trous rendus par macOS, raccords (son manquant comblé), silences (réserve à sec).
+    // `echos` : échos de l'arrêt coupés (Ecoute.swift).
+    var trous = 0, raccords = 0, vides = 0, echos = 0
+    var taux = 44100                                // la cadence du FM-1, pour le compteur de trous
+}
+
+/// Sur un fil audio : par indice, sans passer par un itérateur.
+@inline(__always)
+func taire(_ l: UnsafeMutableAudioBufferListPointer) {
+    for i in 0..<l.count { if let d = l[i].mData { memset(d, 0, Int(l[i].mDataByteSize)) } }
 }
 
 @inline(__always)
 func canal(_ l: UnsafeMutableAudioBufferListPointer, _ n: Int) -> (p: UnsafeMutablePointer<Float>, pas: Int, trames: Int)? {
     var reste = n
-    for b in l {
-        let c = Int(b.mNumberChannels)
+    for i in 0..<l.count {
+        let b = l[i], c = Int(b.mNumberChannels)
         if reste < c {
             guard let d = b.mData else { return nil }
             return (d.assumingMemoryBound(to: Float.self) + reste, c, Int(b.mDataByteSize) / (4 * c))
@@ -88,27 +99,47 @@ func canal(_ l: UnsafeMutableAudioBufferListPointer, _ n: Int) -> (p: UnsafeMuta
     return nil
 }
 
-// Fil audio : ni allocation ni verrou ici.
-let relais: AudioDeviceIOProc = { _, _, entree, heureEntree, sortie, _, client in
+/// Ce que se partagent l'écoute du FM-1 et la sortie du Mac, chacune sur son fil audio.
+final class Liaison {
+    let partage: UnsafeMutablePointer<Partage>, reserve: Reserve
+    var trous: Trous
+    fileprivate var raccords = 0, vides = 0         // déjà comptés dans `Partage`
+    init(_ p: UnsafeMutablePointer<Partage>, voies: Int, taux: Int) {
+        partage = p; reserve = Reserve(avance: Moteur.avance); trous = Trous(taux: taux, voies: voies)
+    }
+    deinit { trous.rendre() }
+}
+
+// Fils audio : ni allocation ni verrou ici.
+// L'écoute : le son du FM-1 va dans la réserve, en stéréo.
+let capter: AudioDeviceIOProc = { _, _, entree, heureEntree, sortie, _, client in
+    taire(UnsafeMutableAudioBufferListPointer(sortie))
     guard let client else { return noErr }
-    let e = client.assumingMemoryBound(to: Partage.self)
-    let src = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: entree))
-    let dst = UnsafeMutableAudioBufferListPointer(sortie)
-    for b in dst { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
-    let depart = e.pointee.gainActuel, cible = e.pointee.gain
-    var crete = e.pointee.crete, creteSortie = e.pointee.creteSortie
-    // Stéréo : 1 -> gauche, 2 -> droite. STEMS (8 canaux) : pistes 1 à 4 au centre, effets 5-6 en
-    // stéréo ; 7-8 (ce que le Mac envoie au FM-1) jamais, ça ferait une boucle.
-    let nb = e.pointee.canauxEntree, stems = nb >= 6
-    let niveau: Float = stems ? 4 : 1        // les stems sortent ~15 dB sous le maximum
-    if let premier = canal(src, e.pointee.entree) {
-        var silence = e.pointee.silence
+    Unmanaged<Liaison>.fromOpaque(client)._withUnsafeGuaranteedRef { l in
+        let e = l.partage, src = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: entree))
+        // Stéréo : 1 -> gauche, 2 -> droite. STEMS (8 canaux) : pistes 1 à 4 au centre, effets 5-6 en
+        // stéréo ; 7-8 (ce que le Mac envoie au FM-1) jamais, ça ferait une boucle.
+        let nb = e.pointee.canauxEntree, stems = nb >= 6
+        let niveau: Float = stems ? 4 : 1        // les stems sortent ~15 dB sous le maximum
+        guard let premier = canal(src, 0) else { return }
+        let voies = min(nb, stems ? 6 : 2), pas = premier.pas, n = premier.trames
+        // Le FM-1 livre un seul flux entrelacé : ses canaux se suivent.
+        guard voies <= pas || voies == 1 else { return }
+        let x = premier.p
+        var crete = e.pointee.crete, silence = e.pointee.silence, trous = l.trous
+        if trous.taux != e.pointee.taux { trous.caler(e.pointee.taux) }
+        let deja = trous.total, dejaEchos = trous.echos
+        trous.bloc(n, heureEntree.pointee.mHostTime) { x[$0 * pas + $1] }
         let seuil = e.pointee.seuilSilence
-        for i in 0..<premier.trames {
-            var fort: Float = 0
-            for c in 0..<min(nb, stems ? 6 : 2) {
-                if let s = canal(src, e.pointee.entree + c) { fort = max(fort, abs(s.p[i * s.pas]) * niveau) }
-            }
+        for i in 0..<n {
+            let q = x + i * pas
+            var fort: Float = 0, g: Float = 0, d: Float = 0
+            for c in 0..<voies { fort = max(fort, abs(q[c])) }
+            if stems { let m = q[0] + q[1] + q[2] + q[3]; g = m + q[4]; d = m + q[5] } else { g = q[0]; d = q[voies - 1] }
+            let v = niveau * (i < Trous.place ? trous.volumes[i] : 1)
+            fort *= v
+            l.reserve.poser(i, g * v, d * v)
+            crete = max(crete, fort)
             if fort > 0.01 {
                 if silence >= seuil {
                     e.pointee.debutHeure = heureEntree.pointee.mHostTime &+ UInt64(Double(i) * e.pointee.ticsParTrame)
@@ -117,35 +148,39 @@ let relais: AudioDeviceIOProc = { _, _, entree, heureEntree, sortie, _, client i
                 silence = 0
             } else if silence < seuil { silence = fort < 0.003 ? silence + 1 : 0 }   // armé : l'attaque qui monte ne désarme pas
         }
-        e.pointee.silence = silence
+        l.reserve.valider(n)
+        l.trous = trous
+        e.pointee.trous &+= trous.total - deja; e.pointee.echos &+= trous.echos - dejaEchos
+        e.pointee.crete = crete; e.pointee.silence = silence
+        e.pointee.ecoutes &+= 1
     }
-    // Sortie à un seul canal (le dernier de l'agrégat) : (gauche + droite) / 2, sinon la droite est perdue.
-    let mono = canal(dst, e.pointee.sortie + 1) == nil
-    let part: Float = mono ? 0.5 : 1
-    for v in 0..<2 {
-        guard let d = canal(dst, e.pointee.sortie + (mono ? 0 : v)) else { continue }
-        for k in 0..<(stems ? 5 : 1) {
-            let c = stems ? (k < 4 ? k : 4 + v) : min(v, nb - 1)
-            guard let s = canal(src, e.pointee.entree + c) else { continue }
-            let n = min(s.trames, d.trames)
-            guard n > 0 else { continue }
-            let pas = (cible - depart) / Float(n)
-            for i in 0..<n {
-                let x = s.p[i * s.pas] * niveau
-                crete = max(crete, abs(x))
-                d.p[i * d.pas] += x * (depart + pas * Float(i)) * part
-            }
+    return noErr
+}
+
+// La sortie du Mac se sert dans la réserve, à son propre rythme.
+let sortir: AudioDeviceIOProc = { _, _, _, _, sortie, _, client in
+    let dst = UnsafeMutableAudioBufferListPointer(sortie)
+    taire(dst)
+    guard let client, let gauche = canal(dst, 0) else { return noErr }
+    Unmanaged<Liaison>.fromOpaque(client)._withUnsafeGuaranteedRef { l in
+        let e = l.partage, n = gauche.trames
+        let depart = e.pointee.gainActuel, cible = e.pointee.gain, marche = (cible - depart) / Float(max(1, n))
+        var haut = e.pointee.creteSortie
+        let droite = canal(dst, 1)               // une sortie à un seul canal reçoit (gauche + droite) / 2
+        l.reserve.rendre(n, pas: e.pointee.pas) { i, g, d in
+            let gain = depart + marche * Float(i)
+            var a = g * gain, b = d * gain
+            if droite == nil { a = (a + b) / 2; b = a }
+            haut = max(haut, max(abs(a), abs(b)))           // avant l'écrêtage : au-delà de 1, le son est rogné
+            gauche.p[i * gauche.pas] = max(-1, min(1, a))
+            if let droite { droite.p[i * droite.pas] = max(-1, min(1, b)) }
         }
-        if mono && v == 0 { continue }                       // crête et écrêtage une fois la droite ajoutée
-        for i in 0..<d.trames {
-            let y = d.p[i * d.pas]
-            creteSortie = max(creteSortie, abs(y))           // avant l'écrêtage : au-delà de 1, le son est rogné
-            d.p[i * d.pas] = max(-1, min(1, y))
-        }
+        e.pointee.gainActuel = cible; e.pointee.creteSortie = haut
+        let r = l.reserve.raccords.load(ordering: .relaxed), v = l.reserve.vides.load(ordering: .relaxed)
+        e.pointee.raccords &+= r - l.raccords; e.pointee.vides &+= v - l.vides
+        l.raccords = r; l.vides = v
+        e.pointee.tours &+= 1
     }
-    e.pointee.gainActuel = cible
-    e.pointee.crete = crete; e.pointee.creteSortie = creteSortie
-    e.pointee.tours &+= 1
     return noErr
 }
 
@@ -153,8 +188,8 @@ struct Panne: Error { let message: String }
 
 // MARK: - Cadence du FM-1
 
-// À 48 kHz, KARMA rééchantillonne lui-même le son USB : 80 trous par seconde ; à 44,1 kHz, 1 à 3. L'agrégat (horloge :
-// la sortie, à 48 kHz) impose 48 au FM-1 : on repose 44,1 et macOS rééchantillonne à sa place.
+// À 48 kHz, KARMA rééchantillonne lui-même le son USB : 80 trous par seconde ; à 44,1 kHz, 1 à 3. D'autres applis imposent
+// 48 : on repose 44,1, et c'est la réserve qui change de cadence.
 private let cadenceChangee: AudioObjectPropertyListenerProc = { _, _, _, client in
     if let client { Unmanaged<VeilleCadence>.fromOpaque(client).takeUnretainedValue().verifier() }
     return noErr
@@ -195,10 +230,11 @@ final class VeilleCadence {
 final class Moteur {
     let partage = UnsafeMutablePointer<Partage>.allocate(capacity: 1)
     private(set) var fm: Appareil?, sortie: Appareil?
-    private var agregat = AudioObjectID(0), proc: AudioDeviceIOProcID?
+    static let bloc: UInt32 = Ecoute.bloc       // trames par tour, à l'écoute comme à la sortie
+    static let avance = 115                     // trames gardées en réserve en plus d’un tour de sortie (2,6 ms)
+    private var ecoute: Ecoute?, liaison: Liaison?, proc: AudioDeviceIOProcID?
+    private var surcharge: AudioObjectPropertyListenerBlock?
     private let veilleCadence = VeilleCadence()
-    private var guet: Guet?                     // le chien de garde : trous rendus par macOS (Guet.swift)
-    private let compteTrous = CompteTrous()
     private var repose = Date.distantPast
     var actif: Bool { proc != nil }
 
@@ -224,112 +260,71 @@ final class Moteur {
         return true
     }
 
-    // Un appareil agrégé privé réunit le FM-1 et la sortie : la sortie donne l'horloge,
-    // macOS corrige la dérive du FM-1 (sans cela, un clic toutes les quelques secondes).
+    // Deux écoutes du Mac, chacune à son horloge : le FM-1 lu un peu en retard (Ecoute.swift), la sortie servie par la
+    // réserve (Reserve.swift), qui suit la dérive entre les deux et comble ce que le FM-1 n'a pas livré.
     func demarrer(_ fm: Appareil, _ sortie: Appareil) throws {
         arreter()
-        Moteur.poser44100(fm.id)                    // un échec n'empêche pas le relais
-        let d: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Relais FM-1",
-            kAudioAggregateDeviceUIDKey: "\(uidAgregat).\(getpid())",
-            kAudioAggregateDeviceIsPrivateKey: 1,
-            kAudioAggregateDeviceMainSubDeviceKey: sortie.uid,
-            kAudioAggregateDeviceSubDeviceListKey: [
-                [kAudioSubDeviceUIDKey: fm.uid, kAudioSubDeviceDriftCompensationKey: 1],
-                [kAudioSubDeviceUIDKey: sortie.uid, kAudioSubDeviceDriftCompensationKey: 0],
-            ],
-        ]
-        try verifier(AudioHardwareCreateAggregateDevice(d as CFDictionary, &agregat), "création du relais")
         do {
-            let fin = Date().addingTimeInterval(2)
-            while canaux(agregat, kAudioDevicePropertyScopeInput) < fm.entrees
-                    || canaux(agregat, kAudioDevicePropertyScopeOutput) < fm.sorties + sortie.sorties {
-                if Date() > fin { throw Panne(message: "Le Mac n'arrive pas à réunir le FM-1 et \(sortie.nom).") }
-                usleep(20_000)
-            }
-            Moteur.poser44100(fm.id)                // la création de l'agrégat peut avoir remis 48
-            var a = adresse(kAudioDevicePropertyBufferFrameSize), trames: UInt32 = 128
-            AudioObjectSetPropertyData(agregat, &a, 0, nil, 4, &trames)
-            partage.pointee.entree = 0
+            let e = try Ecoute(fm); ecoute = e
+            let l = Liaison(partage, voies: min(fm.entrees, 6), taux: Int(e.taux.rounded())); liaison = l
+            let client = Unmanaged.passUnretained(l).toOpaque()
             partage.pointee.canauxEntree = fm.entrees
-            partage.pointee.sortie = fm.sorties
             partage.pointee.gainActuel = 0
-            partage.pointee.tours = 0
-            let taux = lire(agregat, kAudioDevicePropertyNominalSampleRate, Float64(48000))
+            partage.pointee.tours = 0; partage.pointee.ecoutes = 0
             partage.pointee.silence = 0
-            partage.pointee.seuilSilence = Int(0.15 * taux)
-            partage.pointee.ticsParTrame = Double(AudioConvertNanosToHostTime(1_000_000_000)) / taux
-            var s = adresse(kAudioDeviceProcessorOverload)
-            let p = partage
-            AudioObjectAddPropertyListenerBlock(agregat, &s, nil) { _, _ in p.pointee.surcharges &+= 1 }
-            try verifier(AudioDeviceCreateIOProcID(agregat, relais, partage, &proc), "ouverture du son")
-            try verifier(AudioDeviceStart(agregat, proc), "départ du son")
             self.fm = fm; self.sortie = sortie
-            guet = Guet(fm, compteTrous); guet?.partir()
+            relireCadences()
+            var a = adresse(kAudioDevicePropertyBufferFrameSize), n = Moteur.bloc
+            AudioObjectSetPropertyData(sortie.id, &a, 0, nil, 4, &n)       // pour cette appli seulement
+            var s = adresse(kAudioDeviceProcessorOverload)
+            let p = partage, compte: AudioObjectPropertyListenerBlock = { _, _ in p.pointee.surcharges &+= 1 }
+            if AudioObjectAddPropertyListenerBlock(sortie.id, &s, nil, compte) == noErr { surcharge = compte }
+            try e.ouvrir(capter, client)
+            try verifier(AudioDeviceCreateIOProcID(sortie.id, sortir, client, &proc), "ouverture du son")
+            try verifier(AudioDeviceStart(sortie.id, proc), "départ du son")
             veilleCadence.veiller(fm.id)
         } catch { arreter(); throw error }
     }
 
     func arreter() {
         veilleCadence.retirer()
-        guet?.finir(); guet = nil
-        if let proc { AudioDeviceStop(agregat, proc); AudioDeviceDestroyIOProcID(agregat, proc) }
-        if agregat != 0 { AudioHardwareDestroyAggregateDevice(agregat) }
-        proc = nil; agregat = 0; fm = nil; sortie = nil
+        if let sortie {
+            if let proc { AudioDeviceStop(sortie.id, proc); AudioDeviceDestroyIOProcID(sortie.id, proc) }
+            if let surcharge { var s = adresse(kAudioDeviceProcessorOverload); AudioObjectRemovePropertyListenerBlock(sortie.id, &s, nil, surcharge) }
+        }
+        ecoute?.fermer()
+        proc = nil; surcharge = nil; ecoute = nil; liaison = nil; fm = nil; sortie = nil       // la liaison après ses deux fils
     }
 
-    /// Trous comptés depuis l'ouverture de l'appli.
-    var trous: Int { compteTrous.n.load(ordering: .relaxed) }
-
-    /// Sans relais (son sur le FM-1 seul), une prise de son a besoin du chien de garde quand même. nil : plus besoin.
-    func guetter(_ fm: Appareil?) {
-        guard proc == nil else { return }
-        guet?.finir(); guet = nil
-        if let fm { guet = Guet(fm, compteTrous); guet?.partir() }
+    private func relireCadences() {
+        guard let ecoute, let sortie else { return }
+        let entree = ecoute.taux, dehors = lire(sortie.id, kAudioDevicePropertyNominalSampleRate, Float64(0))
+        guard entree > 0, dehors > 0 else { return }
+        partage.pointee.pas = entree / dehors
+        partage.pointee.taux = Int(entree.rounded())
+        partage.pointee.seuilSilence = Int(0.15 * entree)
+        partage.pointee.ticsParTrame = Double(AudioConvertNanosToHostTime(1_000_000_000)) / entree
     }
 
-    /// Une fois par seconde : le FM-1 est bien à 44,1 kHz (sinon reposé, toutes les 20 s au plus), et le guet compte au bon pas.
-    func tenirCadence(_ branche: Appareil?) {
-        guard let fm = fm ?? branche else { return }
+    /// Quatre fois par seconde : la sortie ou le FM-1 a pu changer de cadence.
+    func tenirCadence() {
+        guard let fm else { return }
         if lire(fm.id, kAudioDevicePropertyNominalSampleRate, Float64(44100)) != 44100, Date().timeIntervalSince(repose) > 20 {
             repose = Date(); Moteur.poser44100(fm.id)
         }
-        guet?.suivreCadence()
+        relireCadences()
     }
 
-    /// Fait reprendre l'écoute à neuf : tout ce qui écoute le FM-1 s'arrête un instant (`prise` : l'enregistrement en
-    /// cours), sinon macOS garde la même mémoire décalée. `fort` : passe aussi par 48 kHz. Rend la durée, en ms.
-    func recaler(_ branche: Appareil?, prise: Capture?, fort: Bool) -> Double {
-        guard let fm = fm ?? branche else { return 0 }
-        let depart = Date()
-        partage.pointee.gainActuel = 0                  // le son revient en fondu
-        veilleCadence.retirer()
-        if let proc { AudioDeviceStop(agregat, proc) }
-        guet?.pause(); prise?.pause()
-        // Une autre appli l'écoute encore : macOS n'a rien relâché, seul un changement de cadence l'y oblige.
-        if fort || lire(fm.id, kAudioDevicePropertyDeviceIsRunningSomewhere, UInt32(0)) != 0 {
-            var a = adresse(kAudioDevicePropertyNominalSampleRate), taux = Float64(48000)
-            AudioObjectSetPropertyData(fm.id, &a, 0, nil, UInt32(MemoryLayout<Float64>.size), &taux)
-            // 0,7 s par changement quand une autre appli écoute (mesuré) : partir avant laisserait le FM-1 à 48 kHz.
-            let fin = Date().addingTimeInterval(1.5)
-            while lire(fm.id, kAudioDevicePropertyNominalSampleRate, Float64(0)) != 48000, Date() < fin { usleep(5_000) }
-            if Date() >= fin { repose = .distantPast }
-        } else { usleep(Moteur.pause) }
-        if !Moteur.poser44100(fm.id) { repose = .distantPast }     // reposé à la prochaine seconde
-        guet?.partir(); prise?.partir()
-        if let proc { lancer(agregat, proc); veilleCadence.veiller(fm.id) }     // refusé : `battement` repart après 3 s
-        return -depart.timeIntervalSinceNow * 1000
-    }
-    static let pause: UInt32 = 20_000                   // 10 ms suffisent, mesuré
-
+    /// De l'arrivée du son dans le Mac à la sortie.
     func retardMs() -> Double {
-        let taux: Double = lire(agregat, kAudioDevicePropertyNominalSampleRate, 48000)
-        var t = Double(lire(agregat, kAudioDevicePropertyBufferFrameSize, UInt32(0))) * 2
-        for sc in [kAudioDevicePropertyScopeInput, kAudioDevicePropertyScopeOutput] {
-            t += Double(lire(agregat, kAudioDevicePropertyLatency, UInt32(0), sc))
-            t += Double(lire(agregat, kAudioDevicePropertySafetyOffset, UInt32(0), sc))
-        }
-        return t / taux * 1000
+        guard let ecoute, let sortie else { return 0 }
+        let entree = max(1, ecoute.taux), dehors = max(1, lire(sortie.id, kAudioDevicePropertyNominalSampleRate, Float64(48000)))
+        let bloc = Double(lire(sortie.id, kAudioDevicePropertyBufferFrameSize, UInt32(0)))
+        let avant = Double(ecoute.marge) + Double(lire(ecoute.id, kAudioDevicePropertyLatency, UInt32(0), kAudioDevicePropertyScopeInput))
+            + Double(Moteur.bloc) / 2 + bloc * entree / dehors + Double(Moteur.avance)
+        let apres = bloc + Double(lire(sortie.id, kAudioDevicePropertyLatency, UInt32(0), kAudioDevicePropertyScopeOutput))
+            + Double(lire(sortie.id, kAudioDevicePropertySafetyOffset, UInt32(0), kAudioDevicePropertyScopeOutput))
+        return (avant / entree + apres / dehors) * 1000
     }
 
     private func verifier(_ s: OSStatus, _ quoi: String) throws {
@@ -385,7 +380,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var fichiers: Fichiers!
     var joue = false, fmMidi = false, fmAudio = false
     var marche = true, autorise = false, erreur: String?
-    var derniersTours: UInt64 = 0, muetDepuis = Date(), activite: NSObjectProtocol?
+    var derniersTours: UInt64 = 0, dernieresEcoutes: UInt64 = 0, muetDepuis = Date(), activite: NSObjectProtocol?
     private var bpm = 120, niveau = 0.0, message = ""
     private var sature = "", satureJusqua = Date.distantPast
     private var sorties: [Appareil] = [], sortieMac: Appareil?
@@ -396,9 +391,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let son = DispatchQueue(label: "fm1.son")
     private var relais: (fm: AudioObjectID, sortie: AudioObjectID)?
     private var relaisEnRoute = false, echecs = 0, pasAvant = Date.distantPast
-    private var garde = GardeSon(), recalages = 0, reparations = 0, dernierRecalage = Date.distantPast, plusLongue = 0.0
-    private var guetSeul = false, cadenceVue = Date.distantPast
-    var recalageEnRoute = false, repriseDue = false            // une prise attend que l'écoute soit neuve (`quandCale`)
+    private var cadenceVue = Date.distantPast
     private var retardRelais = 0.0          // ms, mesuré au départ du relais
     private var debutsVus: UInt64 = 0
     // Écriture annoncée par la page (restauration) et témoin d'une restauration interrompue.
@@ -439,7 +432,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         midi.protection = capture ? .lectureSeule : dev && vraiFm ? .sansFlash : .aucune
         midi.clavierDirect = reglages.bool(forKey: "clavierDirect")
         midi.travailPermis = dev && environnement["FM1_TRAVAIL"] == "1"
-        marche = !dev && !capture                    // chaque ouverture : le son sur le Mac
+        marche = !dev && !capture && environnement["FM1_SANS_RELAIS"] != "1"                    // chaque ouverture : le son sur le Mac
         volume(reglages.object(forKey: "volume") as? Double ?? 1)
 
         NSApp.mainMenu = menus()
@@ -758,12 +751,13 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func etat() -> [String: Any] {
-        ["connecte": midi.present,
+        let comptes = moteur.partage.pointee
+        return ["connecte": midi.present,
          "relais": ["marche": marche, "message": message, "sortie": reglages.string(forKey: "sortie") ?? "",
                     "sortieMac": sortieMac?.nom ?? "", "sorties": sorties.map { ["uid": $0.uid, "nom": $0.nom] },
                     "volume": Double(moteur.partage.pointee.gain), "niveau": niveau, "micro": micro, "sature": sature,
-                    "retard": relais != nil && marche ? retardRelais : 0, "recalages": recalages, "reparations": reparations, "trous": moteur.trous,
-                    "coupure": plusLongue] as [String: Any],
+                    "retard": relais != nil && marche ? retardRelais : 0, "trous": comptes.trous, "raccords": comptes.raccords,
+                    "vides": comptes.vides, "echos": comptes.echos] as [String: Any],
          "clavier": ["choisi": clavierChoisi, "auto": clavierAuto ?? NSNull(), "liste": claviers,
                      "branche": midi.nomClavier.isEmpty ? NSNull() : midi.nomClavier as Any, "direct": midi.clavierDirect] as [String: Any],
          "tempo": ["possible": fmMidi, "synchro": synchro, "bpm": bpm, "joue": joue,
@@ -796,7 +790,6 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let aFond = c / (moteur.partage.pointee.canauxEntree >= 6 ? 4 : 1) >= 0.99       // les STEMS sont remontés de 4
         if relais != nil && (aFond || s > 1) { sature = aFond ? "fm1" : "ecoute"; satureJusqua = Date().addingTimeInterval(1) }
         else if relais == nil || Date() >= satureJusqua { sature = "" }
-        surveillerSon()
         publier()
         guard marche, autorise, !relaisEnRoute else { return }
         if relais == nil {                       // échec précédent : nouvel essai, de plus en plus espacé
@@ -804,64 +797,13 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         // Fil audio figé (sortie de veille, prise débranchée une seconde) : on repart.
-        let t = moteur.partage.pointee.tours
-        if t != derniersTours { derniersTours = t; muetDepuis = Date() }
+        let t = moteur.partage.pointee.tours, e = moteur.partage.pointee.ecoutes
+        if t != derniersTours, e != dernieresEcoutes { derniersTours = t; dernieresEcoutes = e; muetDepuis = Date() }
         else if Date().timeIntervalSince(muetDepuis) > 3 {
             muetDepuis = Date(); couperRelais(); actualiser()
+            return
         }
-    }
-
-    /// macOS rend du son périmé : l'écoute reprend à neuf, toute seule.
-    private func surveillerSon() {
-        guard !dev, !capture, !relaisEnRoute, !recalageEnRoute else { return }
-        // Le son reste sur le FM-1, mais une prise l'écoute : elle a son guet.
-        let seul = relais == nil && enregistreur.capture != nil
-        if seul != guetSeul {
-            guetSeul = seul
-            let fm = seul ? appareils().first(where: estFM1) : nil
-            son.async { [moteur] in moteur.guetter(fm) }
-        }
-        if repriseDue, !passageEnCours { repriseDue = false; apresCoupure() }     // sans écoute, rien à reprendre
-        guard relais != nil || seul else { return }
-        guard !recalageEnRoute else { return }
-        if -cadenceVue.timeIntervalSinceNow > 1 {
-            cadenceVue = Date()
-            let fm = relais == nil ? appareils().first(where: estFM1) : nil
-            son.async { [moteur] in moteur.tenirCadence(fm) }
-        }
-        guard let fort = garde.juger(moteur.trous, Date().timeIntervalSinceReferenceDate) else { return }
-        NSLog("son : trous rendus par macOS, écoute reprise%@", fort ? " par 48 kHz" : "")
-        reparations += 1
-        // « Piste par piste » : chaque passage est calé à l'heure près, une pause le fausserait.
-        if passageEnCours { enregistreur.couper("Le son du FM-1 s’est coupé un instant pendant un passage. Recommence l’enregistrement.") }
-        recaler(fort: fort, reparation: true)
-    }
-    private var passageEnCours: Bool { enregistreur.mode == .serie && enregistreur.capture != nil }
-
-    /// Le FM-1 a coupé son USB (sa sauvegarde automatique, dans un silence) : écoute neuve avant la prochaine note.
-    private func apresCoupure() {
-        guard !dev, !capture, !relaisEnRoute, !recalageEnRoute, relais != nil || enregistreur.capture != nil else { return }
-        // La reprise fait elle-même manquer des paquets : ne pas tourner en rond.
-        guard Date().timeIntervalSince(dernierRecalage) > 2 else { return }
-        if passageEnCours { repriseDue = true; return }      // la traîne d'un passage : après lui
-        if environnement["FM1_SANS_REPRISE"] == "1" { return }  // essai du guet seul
-        if niveau > 0 { return }                             // une note joue déjà : le guet reprendra, seulement s'il y a des trous
-        recaler(fort: false)
-    }
-    private func recaler(fort: Bool, reparation: Bool = false) {
-        recalageEnRoute = true; recalages += 1
-        let prise = enregistreur.capture, fm = appareils().first(where: estFM1)
-        son.async { [moteur] in
-            let ms = moteur.recaler(fm, prise: prise, fort: fort)
-            DispatchQueue.main.async { [self] in
-                recalageEnRoute = false; dernierRecalage = Date(); plusLongue = max(plusLongue, ms.rounded())
-                let t = Date().timeIntervalSinceReferenceDate
-                if reparation {
-                    garde.repris(moteur.trous, t)
-                    enregistreur.signaler("Le son du FM-1 s’est coupé un instant pendant la prise : il y a un court silence.")
-                } else { garde.neuf(moteur.trous, t) }
-            }
-        }
+        if -cadenceVue.timeIntervalSinceNow > 0.25 { cadenceVue = Date(); son.async { [moteur] in moteur.tenirCadence() } }
     }
 
     // MARK: Clavier et tempo
@@ -902,7 +844,6 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 marche = a["marche"] as? Bool ?? !marche
                 if dev || capture { marche = false } else if marche && !autorise { demanderMicro() }
                 actualiser(); oui()
-            case "relais.reprendre": apresCoupure(); oui()          // le FM-1 a coupé son USB un instant, dans un silence
             case "relais.sortie": reglages.set(a["uid"] as? String ?? "", forKey: "sortie"); actualiser(); oui()
             case "relais.volume":
                 guard let v = a["volume"] as? Double, v.isFinite else { throw Panne(message: "volume manquant") }
@@ -1061,7 +1002,7 @@ if args.count > 2, args[1] == "--essai" {   // --essai <secondes> [gain] [nom de
     RunLoop.main.run(until: Date().addingTimeInterval(Double(args[2]) ?? 3))
     let p = m.partage.pointee
     m.arreter()
-    print("\(fm.nom) -> \(s.nom) | tours \(p.tours) | crête entrée \(p.crete) | crête sortie \(p.creteSortie) | surcharges \(p.surcharges) | retard ~\(String(format: "%.1f", retard)) ms")
+    print("\(fm.nom) -> \(s.nom) | tours \(p.tours) | crête entrée \(p.crete) | crête sortie \(p.creteSortie) | surcharges \(p.surcharges) | trous \(p.trous) | raccords \(p.raccords) | vides \(p.vides) | retard ~\(String(format: "%.1f", retard)) ms")
     exit(p.tours > 0 ? 0 : 1)
 }
 

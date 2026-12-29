@@ -456,7 +456,9 @@ final class Midi {
             ordre = nil; arretApres = 0
             arreter()
             // Jamais avant un START déjà programmé.
-            envoyer([0xFC], a: fm, quand: max(AudioGetCurrentHostTime(), dernierStart + AudioConvertNanosToHostTime(1_000_000)))
+            let quand = max(AudioGetCurrentHostTime(), dernierStart + AudioConvertNanosToHostTime(1_000_000))
+            arretEnvoye.store(quand, ordering: .relaxed)
+            envoyer([0xFC], a: fm, quand: quand)
         }
     }
 
@@ -489,7 +491,7 @@ final class Midi {
                         // STOP ne va qu'au FM-1 : l'arpégiateur du clavier reste jouable.
                         let h = AudioConvertNanosToHostTime(UInt64(prochain - 2e6))
                         envoyer([o], a: fm, quand: h)
-                        if o == 0xFA { compte = 0; reveil = true; dernierStart = h; lance = true }
+                        if o == 0xFA { arretEnvoye.store(0, ordering: .relaxed); compte = 0; reveil = true; dernierStart = h; lance = true }
                         ordre = nil
                     }
                     if (reveil && compte % 24 == 0) || (compte > 0 && compte % 96 == 0 && clavierRepete && clavierMuet) {
@@ -498,6 +500,7 @@ final class Midi {
                     }
                     if lance && arretApres > 0 && compte >= arretApres {
                         dernierArret = AudioConvertNanosToHostTime(UInt64(prochain - 2e6))
+                        arretEnvoye.store(dernierArret, ordering: .relaxed)
                         envoyer([0xFC], a: fm, quand: dernierArret)
                         arretApres = 0
                         arreter()

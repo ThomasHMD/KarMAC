@@ -174,8 +174,6 @@ function espaceLecture(e) {
 }
 addEventListener('keydown', espaceLecture, true);
 addEventListener('keyup', espaceLecture, true);
-// Le FM-1 a coupé son USB dans un silence : l'écoute du Mac reprend à neuf avant la prochaine note.
-karma.sur('coupure', () => { ctx.pont.appeler('relais.reprendre', {}).catch(() => {}); });
 karma.sur('erreur', ({ erreur }) => ctx.dire(erreur.message, 'erreur'));
 ctx.bulles = bulles(ctx);
 

@@ -1563,7 +1563,7 @@ try {
   }
   const lire = (f) => readFile(new URL(`../${f}`, import.meta.url), 'utf8');
   const swift = await lire('main.swift');
-  verifier(/"sature": sature/.test(swift) && /creteSortie = max\(creteSortie, abs\(y\)\)\s.*\n\s*d\.p\[i \* d\.pas\] = max\(-1, min\(1, y\)\)/.test(swift), 'main.swift mesure avant l’écrêtage et publie « sature »');
+  verifier(/"sature": sature/.test(swift) && /haut = max\(haut, max\(abs\(a\), abs\(b\)\)\).*\n\s*gauche\.p\[i \* gauche\.pas\] = max\(-1, min\(1, a\)\)/.test(swift), 'main.swift mesure avant l’écrêtage et publie « sature »');
 
   titre('textes du Mac');
   verifier(!swift.includes('Autorise FM-1') && /Autorise \\\(Bundle\.main[^)]*CFBundleDisplayName/.test(swift), 'le message micro prend le nom du paquet');
