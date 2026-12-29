@@ -34,6 +34,10 @@ export const DECALAGE_MAX = 31;
 const FMT = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, LFOHZ: 4, CUTOFF: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, OCT: 12, STEPS: 13, SWING: 14, FILT: 15 };
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const ECRITURE_MIN_MS = 30;
+const FLUX_MAX_MS = 250;             // un pas réécrit sans arrêt par la machine est relu au moins à ce rythme
+const TRIM = 8;                      // P_ED_FX, le niveau du son, par demi-décibel
+const TRIM_CREUX = 16;               // de combien reglerSon le baisse : 8 dB
+const REL = 4;
 const STAT_A_L_ARRET = 60;       // ms entre deux STAT : le départ d'un PLAY appuyé sur la machine est pris à la moitié près
 const STAT_EN_LECTURE = 120;
 
@@ -140,6 +144,8 @@ export const ABRI_MS = 250;
 // pas écrit juste après n'est plus réécrit.
 const GEN = 83;
 const GEN_COUPE_MS = 60;
+// Globaux qui montrent la piste choisie (les écrire sur une autre piste écrirait à côté).
+export const GLOBAUX_DE_PISTE = Object.freeze([45, 53, 54, 55, 56, 57, 58, 59, 83, 99, 100, 101, 102]);
 // Les réglages de branchement (SYNC, IN, canaux des 4 pistes et OTHER, KNOBS) : la machine garde les siens.
 export const GLOBAUX_BRANCHEMENT = Object.freeze([13, 14, 24, 33, 34, 35, 36, 103]);
 
@@ -399,6 +405,37 @@ export function decoderBatterie(a) {   // on(3), lvl(5), rat(5)
 
 /* ---------------------------------------------------------------- la machine */
 
+// Surcharge : le FM-1 n'arrive plus à calculer tous les sons. Ce qui s'entend n'est pas la même chose des deux côtés : au
+// casque, un demi-tampon perdu (STAT, octet 200) ; par le Mac, un paquet USB trop court (octet 95), qu'une réserve peut
+// éviter. Un accroc isolé (une sauvegarde de la machine) ne compte pas : vraie quand trois des cinq dernières secondes
+// sont mauvaises, elle retombe après quatre bonnes de suite.
+// `suivre(t en ms, réponse de STAT, par le Mac ?)` -> null | {cpu (1 = 100 %), perdus (par seconde), piste (0..3, la plus lourde)}
+const TROUS = 4;               // paquets courts par seconde : en dessous, ça ne s'entend guère
+export function creerSurcharge() {
+  let debut = null;           // {t, n, mac} : le début de la seconde en cours
+  let secondes = [];          // les accrocs des cinq dernières secondes, 0 pour une bonne
+  let etat = null;
+  return (t, a, mac = false) => {
+    if (a.length < 205) return etat;                       // vieux KARMA : pas de compteur
+    const n = lireU35(a, mac ? 95 : 200);
+    if (!debut || debut.mac !== mac || n < debut.n || t - debut.t > 3000) {     // premier STAT, casque ou Mac, machine redémarrée, long silence
+      debut = { t, n, mac }; secondes = []; etat = null;
+      return etat;
+    }
+    if (t - debut.t < 1000) return etat;
+    const parSeconde = ((n - debut.n) * 1000) / (t - debut.t);
+    secondes = [...secondes, mac && parSeconde < TROUS ? 0 : parSeconde].slice(-5);
+    debut = { t, n, mac };
+    if (secondes.length >= 4 && secondes.slice(-4).every((x) => !x)) etat = null;
+    else if (etat || secondes.filter(Boolean).length >= 3) {
+      const couts = [70, 75, 80, 85].map((i) => lireU35(a, i));
+      const moyenne = secondes.reduce((s, x) => s + x, 0) / secondes.length;
+      etat = { cpu: lireU35(a, 25) / 256, perdus: Math.max(1, Math.round(moyenne)), piste: couts.indexOf(Math.max(...couts)) };
+    }
+    return etat;
+  };
+}
+
 export class Karma {
   #pont;
   #abonnes = new Map();
@@ -409,12 +446,18 @@ export class Karma {
   #restaurations = 0;
   #ecritures = new Map();       // clé -> {cmd, args, appliquer, attentes, options}
   #envoyees = new Map();        // clé -> heure du dernier envoi
+  #enVol = null;                // clé de l'écriture partie, sans réponse encore
+  #tour = 0;                    // compte les écritures finies
+  #finies = new Map();          // clé -> #tour de sa dernière écriture finie
+  #global = -1e9;               // heure de la dernière écriture d'un global qui vaut pour la piste choisie
   #occupe = false;
   #ailleurs = null;             // la piste que la machine montre le temps d'un bloc, quand ce n'est pas la choisie
   #minuterie;
   #session = 0;
   #veille;
-  #differes = new Map();
+  #differes = new Map();        // clé -> {minuterie, flux, depuis, lancee}
+  #parLeMac = false;            // le son passe par le Mac (et pas seulement au casque)
+  #creux = new Map();           // piste -> {moteur, bas, trim, rel} : reglerSon en route, à remettre si le FM-1 se débranche
   #desabonner = [];
   #connexion;
   #dejaConnecte = false;
@@ -439,6 +482,7 @@ export class Karma {
       globauxDe: null,                       // la piste dont `globaux` montre GEN, ACID GEN et PLAY ; null : pas encore relus
       generateurs: [null, null, null],       // GEN de chaque synthé, vu la dernière fois que sa piste était choisie ; null : jamais
       transport: { joue: false, bpm: 0 },
+      surcharge: null,                       // voir creerSurcharge
       pistes: [], globaux: [],
       desc: { communs: [], globaux: [], moteurs: {} },
       sons: {}, projets: [false, false, false, false],
@@ -475,17 +519,35 @@ export class Karma {
     return attente.promise;
   }
 
-  #ecrire(cle, cmd, args, appliquer, { abri = false, pause = 0, ...options } = {}) {
+  // piste : l'écriture ne vaut que pour cette piste, tant qu'elle est choisie.
+  #ecrire(cle, cmd, args, appliquer, { abri = false, pause = 0, piste, ...options } = {}) {
     const attente = Promise.withResolvers();
     const e = this.#ecritures.get(cle);
     if (e) {
-      Object.assign(e, { cmd, args, appliquer, pause });
+      Object.assign(e, { cmd, args, appliquer, pause, piste });
       e.attentes.push(attente);
     } else {
-      this.#ecritures.set(cle, { cmd, args, appliquer, options, abri, pause, attentes: [attente], session: this.#session });
+      this.#ecritures.set(cle, { cmd, args, appliquer, options, abri, pause, piste, attentes: [attente], session: this.#session });
     }
     this.#pomper();
     return attente.promise;
+  }
+
+  // Une écriture attend, ou n'a pas eu sa réponse (`depuis` : ou l'a eue après ce #tour) : ce qu'on vient de lire peut
+  // dater d'avant le geste. La réponse de l'écriture dira la vraie valeur.
+  #ecrite(cle, depuis = this.#tour) {
+    return this.#enAttente(cle) || this.#enVol === cle || (this.#finies.get(cle) ?? 0) > depuis;
+  }
+  #enAttente(cle) { return this.#ecritures.has(cle) || this.#hautes.some((q) => q.cle === cle); }
+
+  // Avant un changement de piste : les globaux qui valent pour la piste choisie partent d'abord, sinon ils iraient à la suivante.
+  #devancer() {
+    for (const [cle, e] of this.#ecritures) {
+      if (e.piste === undefined) continue;
+      this.#ecritures.delete(cle);
+      this.#envoyees.set(cle, performance.now());
+      this.#hautes.push({ ...e, cle });
+    }
   }
 
   #suivante() {
@@ -514,17 +576,23 @@ export class Karma {
     this.#occupe = true;
     for (let q = this.#suivante(); q; q = this.#suivante()) {
       this.#fondEnVol = Boolean(q.fond);
+      this.#enVol = q.cle ?? null;
       try {
+        // La machine a changé de piste avant que ce global parte : il irait à une autre.
+        if (q.piste !== undefined && q.piste !== this.etat.selection) throw new Error('La piste a changé pendant le geste.');
         const r = await (q.bloc ? q.bloc() : q.abri ? this.#alAbri(q) : demanderVerifie(this.#pont, q.cmd, q.args, q.options));
         if (q.pause) await new Promise((f) => setTimeout(f, q.pause));
         if (q.session !== this.#session) throw new Error('déconnecté');
+        if (q.piste !== undefined) this.#global = performance.now();
+        if (q.cle) this.#finies.set(q.cle, ++this.#tour);
         // Une valeur plus récente attend : la réponse de l'ancienne ne l'écrase pas.
-        if (q.appliquer && !this.#ecritures.has(q.cle)) q.appliquer(r);
+        if (q.appliquer && !this.#enAttente(q.cle)) q.appliquer(r);
         q.attentes.forEach((a) => a.resolve(r));
       } catch (erreur) {
         q.attentes.forEach((a) => a.reject(erreur));
         if (q.appliquer && q.session === this.#session) this.#emettre('erreur', { erreur, cle: q.cle });
       }
+      this.#enVol = null;
     }
     this.#occupe = false;
   }
@@ -537,9 +605,17 @@ export class Karma {
     return attente.promise;
   }
 
+  // La machine n'applique un global de piste (générateur) qu'à la prochaine image de son écran, à la piste choisie alors :
+  // on n'en change pas avant.
+  async #globalPris() {
+    const reste = this.#global + ABRI_MS - performance.now();
+    if (reste > 0) await new Promise((f) => setTimeout(f, reste));
+  }
+
   // Batterie choisie pendant l'écriture, puis la piste d'avant ; d'un bloc, rien ne passe entre les deux.
   async #alAbri(q) {
     const dire = (cmd, args) => demanderVerifie(this.#pont, cmd, args);
+    await this.#globalPris();
     // la piste que la machine dit, pas etat.selection : un clic sur une autre piste, juste avant, n'y est pas encore
     const piste = (await dire(CMD.TRACK, []))[0];
     if (piste === PISTE_BATTERIE) return dire(q.cmd, q.args);
@@ -557,9 +633,12 @@ export class Karma {
   // Pour le code qui parle lui-même à la machine (sauvegardes) : passe par la même file.
   sysex = (cmd, args, options) => this.#demander(cmd, Array.from(args ?? []), options);
 
-  // Attend que tout ce qui est en file soit parti.
+  // Attend que tout ce qui est en file soit parti. Pas ce que la machine change d'elle-même après l'appel : un générateur
+  // réécrit ses pas sans arrêt, l'attente ne finirait jamais.
   async vider() {
-    while ((this.#occupe && !this.#fondEnVol) || this.#ecritures.size || this.#hautes.length || this.#basses.length || this.#differes.size) {
+    const debut = performance.now();
+    const attendus = () => [...this.#differes.values()].some((d) => !d.flux || d.depuis <= debut);
+    while ((this.#occupe && !this.#fondEnVol) || this.#ecritures.size || this.#hautes.length || this.#basses.length || attendus()) {
       await new Promise((r) => setTimeout(r, 10));
     }
   }
@@ -568,6 +647,7 @@ export class Karma {
 
   #etatPont(e) {
     this.#present = Boolean(e.connecte);
+    this.#parLeMac = Boolean(e.relais?.marche);
     if (!e.connecte) { this.#abandonnerReprise(); this.#echecs = 0; }
     if (!e.connecte && this.etat.connecte) {
       this.#couper();
@@ -585,7 +665,7 @@ export class Karma {
     this.#connexion = null;
     clearTimeout(this.#minuterie);
     clearTimeout(this.#veille);
-    for (const t of this.#differes.values()) clearTimeout(t);
+    for (const d of this.#differes.values()) clearTimeout(d.minuterie);
     this.#differes.clear();
     const perdues = [...this.#hautes, ...this.#basses, ...this.#fond, ...this.#ecritures.values()];
     this.#hautes = [];
@@ -634,6 +714,18 @@ export class Karma {
     this.#reprise = { minuterie, attente };
   }
 
+  // Débranché pendant reglerSon : le FM-1 a gardé les valeurs provisoires. Seulement si ce sont bien elles.
+  async #finirCreux() {
+    for (const [piste, { moteur, bas, trim, rel }] of this.#creux) {
+      const p = this.etat.pistes[piste];
+      if (p.moteur === moteur) {
+        if (p.params[TRIM] === bas) await this.regler(piste, TRIM, trim);
+        if (p.params[REL] === 0) await this.regler(piste, REL, rel);
+      }
+      this.#creux.delete(piste);
+    }
+  }
+
   #abandonnerReprise() {
     if (!this.#reprise) return;
     clearTimeout(this.#reprise.minuterie);
@@ -673,6 +765,7 @@ export class Karma {
     await this.#lireDescMoteurs();
     for (let m = 0; m < nMoteurs; m++) if (moteurs[m] !== '-') etat.sons[m] = await this.#lireNoms(m);
     await this.#lireParams();
+    await this.#finirCreux();
     await this.#lireProjets();
     this.#change('tout');
     this.#surveiller(session);
@@ -721,7 +814,11 @@ export class Karma {
       const muet = l.b() === 1;
       const arme = l.b() === 1;
       const p = (this.etat.pistes[i] ??= { index: i, batterie: i === PISTE_BATTERIE, params: [], pas: [] });
-      Object.assign(p, { moteur, preset, niveau, muet, arme });
+      // Niveau et Mute s'écrivent par le mélangeur, par le réglage de la piste ou par le global de la batterie.
+      const garder = (id) => p.niveau !== undefined && (this.#ecrite(`mix${i}`) || this.#ecrite(`p${i}.${id}`));
+      Object.assign(p, { moteur, preset, arme });
+      if (!garder(0) && !(p.batterie && this.#ecrite(`g${G_NIVEAU_BATTERIE}`))) p.niveau = niveau;
+      if (!garder(this.#muteId())) p.muet = muet;
     }
     const solo = l.reste() ? l.b() : 0;
     this.etat.pistes.forEach((p, i) => {
@@ -746,9 +843,14 @@ export class Karma {
     etat.globauxDe = null;
   }
   async #choisirBrut(piste) {
+    const { etat } = this;
     this.#quitterPiste();
-    await this.#demander(CMD.TRACK, [piste]);
-    this.etat.selection = piste;
+    this.#devancer();
+    await this.#bloc(async () => {
+      await this.#globalPris();
+      await demanderVerifie(this.#pont, CMD.TRACK, [piste]);
+      etat.selection = piste;            // avant l'écriture suivante, qui vérifie sa piste
+    });
   }
 
   // Les réglages du moteur (P_E0..E7) ne se décrivent que sur la piste choisie : on les lit une fois par moteur,
@@ -792,7 +894,9 @@ export class Karma {
       const preset = l.b();
       const params = Array.from({ length: pCount }, () => l.v());
       // Une écriture en attente vaut plus que ce qu'on vient de lire.
-      for (let id = 0; id < pCount; id++) if (this.#ecritures.has(`p${t}.${id}`)) params[id] = etat.pistes[t].params[id];
+      const la = etat.pistes[t].params;
+      const creux = this.#creux.has(t) && la.length;      // reglerSon en route : Trim et Release sont provisoires sur la machine
+      for (let id = 0; id < pCount; id++) if (this.#ecrite(`p${t}.${id}`) || (creux && (id === TRIM || id === REL))) params[id] = la[id];
       Object.assign(etat.pistes[t], { moteur, preset, params });
     }
     await this.#lireGlobaux(false);
@@ -809,7 +913,7 @@ export class Karma {
     for (let i = 0; i < etat.machine.pCount; i++) l.v();
     for (let id = 0; id < etat.machine.gCount; id++) {
       const v = l.v();
-      if (etat.globaux[id] === v || this.#ecritures.has(`g${id}`)) continue;
+      if (etat.globaux[id] === v || this.#ecrite(`g${id}`)) continue;
       etat.globaux[id] = v;
       if (signaler) this.#change('global', { id, valeur: v });
     }
@@ -839,13 +943,14 @@ export class Karma {
     const r = batterie
       ? await this.#demander(CMD.DRUM_STEP, [i], { basse })
       : await this.#demander(CMD.TRACK_STEP, [piste, i], { basse });
-    if (this.#ecritures.has(cle)) return false;
+    if (this.#ecrite(cle)) return false;
     return this.#poserPas(piste, i, batterie ? decoderBatterie(r.slice(1)) : decoderPas(r.slice(2)));
   }
 
   // Décalages, conditions et verrous d'une piste.
   async #lireAnnexes(piste, basse = true) {
     const n = this.etat.machine.nstep;
+    const depuis = this.#tour;
     const micro = await this.#demander(CMD.MICRO_GET, [piste], { basse });
     const fill = unpack7((await this.#demander(CMD.FILL_GET, [piste], { basse })).slice(1));
     const l = lecteur(await this.#demander(CMD.LOCK_GET, [piste], { basse }));
@@ -853,12 +958,10 @@ export class Karma {
     const verrous = Array.from({ length: l.b() }, () => ({ pas: l.b(), id: l.b(), valeur: l.v() }));
     const changes = [];
     for (let i = 0; i < n; i++) {
-      const champs = {
-        decalage: micro[1 + i] - 64,
-        condition: (fill[i >> 2] >> (2 * (i & 3))) & 3,
-        verrous: Object.fromEntries(verrous.filter((v) => v.pas === i).map((v) => [v.id, v.valeur])),
-      };
-      if (!this.#ecritures.has(`micro${piste}.${i}`) && !this.#ecritures.has(`fill${piste}.${i}`) && this.#poserPas(piste, i, champs)) changes.push(i);
+      const champs = { verrous: Object.fromEntries(verrous.filter((v) => v.pas === i).map((v) => [v.id, v.valeur])) };
+      if (!this.#ecrite(`micro${piste}.${i}`, depuis)) champs.decalage = micro[1 + i] - 64;
+      if (!this.#ecrite(`fill${piste}.${i}`, depuis)) champs.condition = (fill[i >> 2] >> (2 * (i & 3))) & 3;
+      if (this.#poserPas(piste, i, champs)) changes.push(i);
     }
     return changes;
   }
@@ -878,13 +981,17 @@ export class Karma {
 
   /* ---- ce que la machine dit d'elle-même ---- */
 
-  #differer(cle, ms, fn) {
-    clearTimeout(this.#differes.get(cle));
-    const minuterie = setTimeout(async () => {
+  // flux : redemandé sans arrêt par la machine, il part quand même au bout de FLUX_MAX_MS.
+  #differer(cle, ms, fn, flux = false) {
+    const la = this.#differes.get(cle);
+    clearTimeout(la?.minuterie);
+    const d = { flux, depuis: la && !la.lancee ? la.depuis : performance.now(), lancee: false };
+    d.minuterie = setTimeout(async () => {
+      d.lancee = true;
       try { await fn(); } catch (erreur) { if (erreur.message !== 'déconnecté') this.#emettre('erreur', { erreur }); }
-      finally { if (this.#differes.get(cle) === minuterie) this.#differes.delete(cle); }      // redemandé entre-temps : pas encore fini
-    }, ms);
-    this.#differes.set(cle, minuterie);
+      finally { if (this.#differes.get(cle) === d) this.#differes.delete(cle); }      // redemandé entre-temps : pas encore fini
+    }, flux ? Math.max(0, Math.min(ms, d.depuis + FLUX_MAX_MS - performance.now())) : ms);
+    this.#differes.set(cle, d);
   }
 
   #push({ cmd, octets }) {
@@ -894,7 +1001,7 @@ export class Karma {
       const [portee, id] = octets;
       const valeur = lireV14(octets, 2);
       if (portee === 1) {
-        if (this.#ecritures.has(`g${id}`) || this.#ailleurs !== null) return;      // la machine montre une autre piste un instant : ce n'est pas la valeur de la choisie
+        if (this.#ecrite(`g${id}`) || this.#ailleurs !== null) return;      // la machine montre une autre piste un instant : ce n'est pas la valeur de la choisie
         etat.globaux[id] = valeur;
         this.#change('global', { id, valeur });
       } else {
@@ -906,10 +1013,10 @@ export class Karma {
       const [i, piste] = octets;
       this.#differer(`pas${piste}.${i}`, 20, async () => {
         if (await this.#lireUnPas(piste, i, false)) this.#change('pas', { piste, id: i });
-      });
+      }, true);
       this.#differer(`annexes${piste}`, 80, async () => {
         for (const k of await this.#lireAnnexes(piste, false)) this.#change('pas', { piste, id: k });
-      });
+      }, true);
     } else if (cmd === CMD.RELOAD) {
       if ((octets[2] ?? etat.selection) !== etat.selection) this.#quitterPiste();
       etat.selection = octets[2] ?? etat.selection;
@@ -919,7 +1026,7 @@ export class Karma {
 
   #recevoirParam(piste, id, valeur) {
     const p = this.etat.pistes[piste];
-    if (!p || this.#ecritures.has(`p${piste}.${id}`)) return;
+    if (!p || this.#ecrite(`p${piste}.${id}`)) return;
     p.params[id] = valeur;
     const d = this.desc(piste, id);
     if (d?.label === 'MUTE') p.muet = valeur !== 0;
@@ -946,6 +1053,12 @@ export class Karma {
     const connu = !v || +v[1] > 3 || (+v[1] === 3 && (+v[2] > 0 || +(v[3] ?? 0) >= 4));
     let echecs = 0;
     let tours = 0;
+    const surcharge = creerSurcharge();
+    const signaler = (valeur) => {
+      if (JSON.stringify(valeur) === JSON.stringify(this.etat.surcharge)) return;
+      this.etat.surcharge = valeur;
+      this.#emettre('surcharge', valeur);        // pas un 'change' : rien n'a été modifié
+    };
     const tour = async () => {
       if (session !== this.#session) return;
       try {
@@ -958,6 +1071,7 @@ export class Karma {
           const bpm = lireU35(a, 45);
           const { transport } = this.etat;
           this.etat.cpu = lireU35(a, 25) / 256;
+          signaler(surcharge(depart + trajet / 2, a, this.#parLeMac));
           this.#emettre('stat', { joue: joueMaintenant, bpm, ms: lireU35(a, 0), quand: depart + trajet / 2, trajet });
           if (transport.joue !== joueMaintenant || transport.bpm !== bpm) {
             this.etat.transport = { joue: joueMaintenant, bpm };
@@ -968,7 +1082,7 @@ export class Karma {
         }
       } catch (erreur) {
         if (erreur.message === 'déconnecté') return;
-        echecs++;
+        if (++echecs >= 5) signaler(null);
       }
       if (session === this.#session) this.#veille = setTimeout(tour, this.periode ?? (this.etat.transport.joue ? STAT_EN_LECTURE : STAT_A_L_ARRET));
     };
@@ -1002,6 +1116,33 @@ export class Karma {
       .then((r) => lireV14(r, 2));
   }
 
+  /* Tout un son d'un coup : [[id, valeur], …]. Les réglages partent un par un, et entre l'ancien son et le nouveau, des
+     mélanges bien plus forts que les deux s'entendaient saturer une fraction de seconde (jusqu'à une seconde et demie sous l'écran de
+     veille de la 3.2). Le Trim baisse donc d'abord, et ne prend sa valeur qu'une fois le reste posé. Le Release passe par
+     zéro : une voix encore en train de s'éteindre ne déclenche pas les modèles DX, STRING et MODAL.
+     Un Trim ou un Release tourné pendant l'envoi garde sa nouvelle valeur ; un débranchement est rattrapé à la reconnexion. */
+  async reglerSon(piste, liste, { origine = 'ecran' } = {}) {
+    this.#pret();
+    const p = this.etat.pistes[piste];
+    const poser = ([id, v]) => this.regler(piste, id, v, { origine });
+    if (p.batterie || liste.filter(([id]) => id >= this.etat.machine.pE0).length < 3) return Promise.all(liste.map(poser));
+    const [trim, rel] = [TRIM, REL].map((id) => liste.find((x) => x[0] === id)?.[1] ?? p.params[id]);
+    const enDouce = (id, v) => this.#ecrire(`p${piste}.${id}`, CMD.TRACK_PARAM, [piste, id, ...v14(this.#borner(this.desc(piste, id), v))], null);
+    const avant = { [TRIM]: p.params[TRIM], [REL]: p.params[REL] };
+    const voulu = (id, v) => (p.params[id] === avant[id] ? v : p.params[id]);
+    const bas = this.#borner(this.desc(piste, TRIM), Math.min(trim, p.params[TRIM]) - TRIM_CREUX);
+    const creux = { moteur: p.moteur, bas, trim, rel };
+    this.#creux.set(piste, creux);
+    try {
+      await Promise.all([enDouce(TRIM, bas), enDouce(REL, 0)]);       // l'écran n'en montre rien
+      return await Promise.all(liste.filter(([id]) => id !== TRIM && id !== REL).map(poser));
+    } finally {
+      await poser([REL, voulu(REL, rel)]);
+      await poser([TRIM, voulu(TRIM, trim)]);
+      if (this.#creux.get(piste) === creux) this.#creux.delete(piste);
+    }
+  }
+
   // piste : pour un global qui suit la piste choisie, celle où le geste a commencé ; si elle n'est plus choisie,
   // rien n'est écrit. (Les réglages de piste, eux, nomment toujours leur piste : regler(piste, id, v).)
   reglerGlobal(id, valeur, { origine = 'ecran', piste } = {}) {
@@ -1022,7 +1163,7 @@ export class Karma {
       if (effet === 'pas') this.#differer('effet', 400, async () => { await this.#lireGlobaux(); await this.#lireParams(); await this.#lireTousLesPas(); this.#change('tout'); });
       else if (effet === 'kit') this.#differer('effet', 150, async () => { await this.#lireGlobaux(); await this.#lireParams(); this.#change('tout'); });
     };
-    return this.#ecrire(`g${id}`, CMD.SET, [1, id, ...v14(v)], (r) => { poser(lireV14(r, 2), 'machine'); suite(); }, { abri: estTonalite(id), pause: id === GEN && v === 0 ? GEN_COUPE_MS : 0 })
+    return this.#ecrire(`g${id}`, CMD.SET, [1, id, ...v14(v)], (r) => { poser(lireV14(r, 2), 'machine'); suite(); }, { abri: estTonalite(id), pause: id === GEN && v === 0 ? GEN_COUPE_MS : 0, piste: GLOBAUX_DE_PISTE.includes(id) ? this.etat.selection : undefined })
       .then((r) => lireV14(r, 2));
   }
 
@@ -1032,16 +1173,19 @@ export class Karma {
     const p = this.etat.pistes[piste];
     if (niveau !== undefined) p.niveau = Math.max(0, Math.min(127, Math.round(niveau)));
     if (muet !== undefined) p.muet = Boolean(muet);
-    this.#change('mix', { piste, valeur: { niveau: p.niveau, muet: p.muet }, origine });
+    const voulu = { niveau: p.niveau, muet: p.muet };
+    this.#change('mix', { piste, valeur: voulu, origine });
     return this.#ecrire(`mix${piste}`, CMD.TRACK_MIX, [piste, ...v14(p.niveau), p.muet ? 1 : 0], (r) => {
       p.niveau = lireV14(r, 1);
       p.muet = r[3] === 1;
       if (piste === PISTE_BATTERIE) this.etat.globaux[G_NIVEAU_BATTERIE] = p.niveau;
       else p.params[0] = p.niveau;
-      const muteId = this.etat.desc.communs.findIndex((d) => d.label === 'MUTE');
+      const muteId = this.#muteId();
       if (muteId >= 0) p.params[muteId] = p.muet ? 1 : 0;
+      if (p.niveau !== voulu.niveau || p.muet !== voulu.muet) this.#change('mix', { piste, valeur: { niveau: p.niveau, muet: p.muet } });
     });
   }
+  #muteId() { return this.etat.desc.communs.findIndex((d) => d.label === 'MUTE'); }
 
   async choisirPiste(piste) {
     this.#pret();
@@ -1062,6 +1206,7 @@ export class Karma {
     const ici = async () => (await dire(CMD.TRACK, []))[0];
     const montrer = () => new Promise((f) => setTimeout(f, ABRI_MS));
     const allume = await this.#bloc(async () => {
+      await this.#globalPris();
       const depart = await ici();
       if (depart !== piste) this.#ailleurs = piste;
       try {
@@ -1151,6 +1296,8 @@ export class Karma {
     const { decalage, condition, verrous, ...corps } = changements;
     const avant = this.etat.pistes[piste].pas[i];
     const travaux = [];
+    // la machine a pris autre chose que ce que l'écran montre : on le dit
+    const repondu = (lire) => (r) => { if (this.#poserPas(piste, i, lire(r))) this.#change('pas', { piste, id: i }); };
     if (Object.keys(corps).length && piste !== PISTE_BATTERIE) {
       const s = { ...avant, ...corps };
       s.notes = s.notes.slice(0, 4).map((n) => Math.max(0, Math.min(127, n)));
@@ -1163,19 +1310,19 @@ export class Karma {
         (s.accent ? 1 : 0) | (s.glisse ? 2 : 0), s.velocite & 127, lvl & 127, (lvl >> 7) | ((rat >> 7) << 1), rat & 127];
       this.#poserPas(piste, i, decoderPas(octets));
       travaux.push(this.#ecrire(`pas${piste}.${i}`, CMD.TRACK_STEP, [piste, i, ...octets],
-        (r) => this.#poserPas(piste, i, decoderPas(r.slice(2)))));
+        repondu((r) => decoderPas(r.slice(2)))));
     }
     if (decalage !== undefined) {
       const d = Math.max(DECALAGE_MIN, Math.min(DECALAGE_MAX, Math.round(decalage)));
       this.#poserPas(piste, i, { decalage: d });
       travaux.push(this.#ecrire(`micro${piste}.${i}`, CMD.MICRO_SET, [piste, i, d + 64],
-        (r) => this.#poserPas(piste, i, { decalage: r[2] - 64 })));
+        repondu((r) => ({ decalage: r[2] - 64 }))));
     }
     if (condition !== undefined) {
       const c = [0, 1, 2].includes(condition) ? condition : 0;
       this.#poserPas(piste, i, { condition: c });
       travaux.push(this.#ecrire(`fill${piste}.${i}`, CMD.FILL_SET, [piste, i, c],
-        (r) => this.#poserPas(piste, i, { condition: r[2] })));
+        repondu((r) => ({ condition: r[2] }))));
     }
     for (const [cle, valeur] of Object.entries(verrous ?? {})) {
       const id = Number(cle);
@@ -1213,7 +1360,7 @@ export class Karma {
     this.#poserPas(PISTE_BATTERIE, i, decoderBatterie(octets));
     this.#change('pas', { piste: PISTE_BATTERIE, id: i, voie, origine });
     return this.#ecrire(`pas${PISTE_BATTERIE}.${i}`, CMD.DRUM_STEP, [i, ...octets],
-      (r) => this.#poserPas(PISTE_BATTERIE, i, decoderBatterie(r.slice(1))))
+      (r) => { if (this.#poserPas(PISTE_BATTERIE, i, decoderBatterie(r.slice(1)))) this.#change('pas', { piste: PISTE_BATTERIE, id: i }); })
       .then(() => this.etat.pistes[PISTE_BATTERIE].pas[i]);
   }
 
@@ -1455,6 +1602,6 @@ export class Karma {
       if (!Number.isInteger(v) || (min < max && (v < min || v > max))) throw abime(`réglage ${d?.label ?? id}`);
     });
     if (!p.batterie) await this.choisirSon(piste, moteur, son.preset);
-    await Promise.all(son.params.map((v, id) => this.regler(piste, id, v)));
+    await this.reglerSon(piste, son.params.map((v, id) => [id, v]));
   }
 }

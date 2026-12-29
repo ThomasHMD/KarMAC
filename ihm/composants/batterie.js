@@ -137,7 +137,7 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     choix.choisirVoie(v);
     const { note } = VOIES_BATTERIE[v];
     notes.jouer(note, 100, T);
-    setTimeout(() => notes.lacher(note), 180);
+    setTimeout(() => notes.lacher(note, T), 180);
     bientot();
   }
 

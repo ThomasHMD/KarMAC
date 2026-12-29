@@ -45,7 +45,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
   const jumeau = await creer({ wasm });
   if (sauvegarde) await jumeau.charger(sauvegarde);
 
-  const abonnes = { push: new Set(), midi: new Set(), etat: new Set(), horloge: new Set(), menu: new Set() };
+  const abonnes = { push: new Set(), midi: new Set(), etat: new Set(), horloge: new Set(), son: new Set(), menu: new Set() };
   let derniereHorloge;
   const diffuser = (type, donnees) => {
     for (const fn of abonnes[type]) {
@@ -80,6 +80,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       // `?sature` (Écoute trop forte) ou `?sature=fm1` (le FM-1 arrive à fond)
       sature: parametres.has('sature') ? parametres.get('sature') || 'ecoute' : '',
       volume: 1, niveau: parametres.has('sature') ? 1 : 0, micro: choix === 'micro-refuse' ? 'refuse' : 'ok',
+      retard: 0,
     },
     clavier: { choisi: '', auto: 'MPK mini 3', liste: ['MPK mini 3'], branche: 'MPK mini 3', direct: false },
     tempo: { possible: true, synchro: false, bpm: 90, joue: false, syncOrigine: null },

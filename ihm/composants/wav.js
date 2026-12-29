@@ -228,7 +228,8 @@ export function monter(racine, ctx) {
     }
     try {
       await remettre();
-      if (!synchroAvant && etat.wav.possible) await appeler('tempo.synchro', { synchro: false });
+      // Même FM-1 débranché : l'appli retient le choix et rend au FM-1 son réglage à son retour.
+      if (!synchroAvant) await appeler('tempo.synchro', { synchro: false });
     } catch (e) { echec ??= e.message; }
     boite.close();
     boite.remove();

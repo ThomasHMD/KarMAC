@@ -68,6 +68,10 @@ struct Partage {
     var crete: Float = 0, creteSortie: Float = 0
     var tours: UInt64 = 0, surcharges: UInt64 = 0
     var entree = 0, canauxEntree = 2, sortie = 0
+    // Début de son après un silence : la page cale dessus un PLAY appuyé sur la machine.
+    var silence = 0, seuilSilence = 7200            // échantillons de silence en cours ; 150 ms pour armer
+    var ticsParTrame = 0.0                          // unités de temps hôte par échantillon
+    var debuts: UInt64 = 0, debutHeure: UInt64 = 0
 }
 
 @inline(__always)
@@ -85,7 +89,7 @@ func canal(_ l: UnsafeMutableAudioBufferListPointer, _ n: Int) -> (p: UnsafeMuta
 }
 
 // Fil audio : ni allocation ni verrou ici.
-let relais: AudioDeviceIOProc = { _, _, entree, _, sortie, _, client in
+let relais: AudioDeviceIOProc = { _, _, entree, heureEntree, sortie, _, client in
     guard let client else { return noErr }
     let e = client.assumingMemoryBound(to: Partage.self)
     let src = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: entree))
@@ -97,8 +101,29 @@ let relais: AudioDeviceIOProc = { _, _, entree, _, sortie, _, client in
     // stéréo ; 7-8 (ce que le Mac envoie au FM-1) jamais, ça ferait une boucle.
     let nb = e.pointee.canauxEntree, stems = nb >= 6
     let niveau: Float = stems ? 4 : 1        // les stems sortent ~15 dB sous le maximum
+    if let premier = canal(src, e.pointee.entree) {
+        var silence = e.pointee.silence
+        let seuil = e.pointee.seuilSilence
+        for i in 0..<premier.trames {
+            var fort: Float = 0
+            for c in 0..<min(nb, stems ? 6 : 2) {
+                if let s = canal(src, e.pointee.entree + c) { fort = max(fort, abs(s.p[i * s.pas]) * niveau) }
+            }
+            if fort > 0.01 {
+                if silence >= seuil {
+                    e.pointee.debutHeure = heureEntree.pointee.mHostTime &+ UInt64(Double(i) * e.pointee.ticsParTrame)
+                    e.pointee.debuts &+= 1
+                }
+                silence = 0
+            } else if silence < seuil { silence = fort < 0.003 ? silence + 1 : 0 }   // armé : l'attaque qui monte ne désarme pas
+        }
+        e.pointee.silence = silence
+    }
+    // Sortie à un seul canal (le dernier de l'agrégat) : (gauche + droite) / 2, sinon la droite est perdue.
+    let mono = canal(dst, e.pointee.sortie + 1) == nil
+    let part: Float = mono ? 0.5 : 1
     for v in 0..<2 {
-        guard let d = canal(dst, e.pointee.sortie + v) else { continue }
+        guard let d = canal(dst, e.pointee.sortie + (mono ? 0 : v)) else { continue }
         for k in 0..<(stems ? 5 : 1) {
             let c = stems ? (k < 4 ? k : 4 + v) : min(v, nb - 1)
             guard let s = canal(src, e.pointee.entree + c) else { continue }
@@ -108,9 +133,10 @@ let relais: AudioDeviceIOProc = { _, _, entree, _, sortie, _, client in
             for i in 0..<n {
                 let x = s.p[i * s.pas] * niveau
                 crete = max(crete, abs(x))
-                d.p[i * d.pas] += x * (depart + pas * Float(i))
+                d.p[i * d.pas] += x * (depart + pas * Float(i)) * part
             }
         }
+        if mono && v == 0 { continue }                       // crête et écrêtage une fois la droite ajoutée
         for i in 0..<d.trames {
             let y = d.p[i * d.pas]
             creteSortie = max(creteSortie, abs(y))           // avant l'écrêtage : au-delà de 1, le son est rogné
@@ -125,18 +151,81 @@ let relais: AudioDeviceIOProc = { _, _, entree, _, sortie, _, client in
 
 struct Panne: Error { let message: String }
 
+// MARK: - Cadence du FM-1
+
+// À 48 kHz, KARMA rééchantillonne lui-même le son USB : 80 trous par seconde ; à 44,1 kHz, 1 à 3. L'agrégat (horloge :
+// la sortie, à 48 kHz) impose 48 au FM-1 : on repose 44,1 et macOS rééchantillonne à sa place.
+private let cadenceChangee: AudioObjectPropertyListenerProc = { _, _, _, client in
+    if let client { Unmanaged<VeilleCadence>.fromOpaque(client).takeUnretainedValue().verifier() }
+    return noErr
+}
+
+/// Tant que le relais tourne, repose 44,1 kHz si quelqu'un change la cadence du FM-1, trois fois par minute au plus.
+final class VeilleCadence {
+    private let file = DispatchQueue(label: "fm1.cadence")
+    private var appareil = AudioObjectID(0)
+    private var reposes: [Date] = []
+
+    func veiller(_ fm: AudioObjectID) {
+        retirer()
+        file.sync { appareil = fm }
+        var a = adresse(kAudioDevicePropertyNominalSampleRate)
+        AudioObjectAddPropertyListener(fm, &a, cadenceChangee, Unmanaged.passUnretained(self).toOpaque())
+        verifier()                                  // changée entre la pose et l'écoute
+    }
+    func retirer() {
+        let fm = file.sync { () -> AudioObjectID in let f = appareil; appareil = 0; return f }
+        guard fm != 0 else { return }
+        var a = adresse(kAudioDevicePropertyNominalSampleRate)
+        AudioObjectRemovePropertyListener(fm, &a, cadenceChangee, Unmanaged.passUnretained(self).toOpaque())
+    }
+    func verifier() {
+        file.async { [self] in
+            guard appareil != 0 else { return }
+            let taux = lire(appareil, kAudioDevicePropertyNominalSampleRate, Float64(0))
+            guard taux > 0, taux != 44100 else { return }
+            reposes.removeAll { -$0.timeIntervalSinceNow >= 60 }
+            guard reposes.count < 3 else { return }
+            reposes.append(Date())
+            Moteur.poser44100(appareil)
+        }
+    }
+}
+
 final class Moteur {
     let partage = UnsafeMutablePointer<Partage>.allocate(capacity: 1)
     private(set) var fm: Appareil?, sortie: Appareil?
     private var agregat = AudioObjectID(0), proc: AudioDeviceIOProcID?
+    private let veilleCadence = VeilleCadence()
     var actif: Bool { proc != nil }
 
     init() { partage.initialize(to: Partage()) }
+
+    /// Pose 44,1 kHz sur le FM-1 s'il le propose, et attend (1 s au plus) de le relire : le changement est asynchrone.
+    @discardableResult
+    static func poser44100(_ fm: AudioObjectID) -> Bool {
+        var p = adresse(kAudioDevicePropertyAvailableNominalSampleRates), t: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(fm, &p, 0, nil, &t) == noErr, t > 0 else { return false }
+        var plages = [AudioValueRange](repeating: AudioValueRange(), count: Int(t) / MemoryLayout<AudioValueRange>.stride)
+        guard AudioObjectGetPropertyData(fm, &p, 0, nil, &t, &plages) == noErr,
+              plages.contains(where: { $0.mMinimum <= 44100 && $0.mMaximum >= 44100 }) else { return false }
+        let lue = { lire(fm, kAudioDevicePropertyNominalSampleRate, Float64(0)) }
+        if lue() == 44100 { return true }
+        var a = adresse(kAudioDevicePropertyNominalSampleRate), taux = Float64(44100)
+        guard AudioObjectSetPropertyData(fm, &a, 0, nil, UInt32(MemoryLayout<Float64>.size), &taux) == noErr else { return false }
+        let fin = Date().addingTimeInterval(1)
+        while lue() != 44100 {
+            if Date() > fin { return false }
+            usleep(20_000)
+        }
+        return true
+    }
 
     // Un appareil agrégé privé réunit le FM-1 et la sortie : la sortie donne l'horloge,
     // macOS corrige la dérive du FM-1 (sans cela, un clic toutes les quelques secondes).
     func demarrer(_ fm: Appareil, _ sortie: Appareil) throws {
         arreter()
+        Moteur.poser44100(fm.id)                    // un échec n'empêche pas le relais
         let d: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Relais FM-1",
             kAudioAggregateDeviceUIDKey: "\(uidAgregat).\(getpid())",
@@ -155,6 +244,7 @@ final class Moteur {
                 if Date() > fin { throw Panne(message: "Le Mac n'arrive pas à réunir le FM-1 et \(sortie.nom).") }
                 usleep(20_000)
             }
+            Moteur.poser44100(fm.id)                // la création de l'agrégat peut avoir remis 48
             var a = adresse(kAudioDevicePropertyBufferFrameSize), trames: UInt32 = 128
             AudioObjectSetPropertyData(agregat, &a, 0, nil, 4, &trames)
             partage.pointee.entree = 0
@@ -162,16 +252,22 @@ final class Moteur {
             partage.pointee.sortie = fm.sorties
             partage.pointee.gainActuel = 0
             partage.pointee.tours = 0
+            let taux = lire(agregat, kAudioDevicePropertyNominalSampleRate, Float64(48000))
+            partage.pointee.silence = 0
+            partage.pointee.seuilSilence = Int(0.15 * taux)
+            partage.pointee.ticsParTrame = Double(AudioConvertNanosToHostTime(1_000_000_000)) / taux
             var s = adresse(kAudioDeviceProcessorOverload)
             let p = partage
             AudioObjectAddPropertyListenerBlock(agregat, &s, nil) { _, _ in p.pointee.surcharges &+= 1 }
             try verifier(AudioDeviceCreateIOProcID(agregat, relais, partage, &proc), "ouverture du son")
             try verifier(AudioDeviceStart(agregat, proc), "départ du son")
             self.fm = fm; self.sortie = sortie
+            veilleCadence.veiller(fm.id)
         } catch { arreter(); throw error }
     }
 
     func arreter() {
+        veilleCadence.retirer()
         if let proc { AudioDeviceStop(agregat, proc); AudioDeviceDestroyIOProcID(agregat, proc) }
         if agregat != 0 { AudioHardwareDestroyAggregateDevice(agregat) }
         proc = nil; agregat = 0; fm = nil; sortie = nil
@@ -251,6 +347,8 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let son = DispatchQueue(label: "fm1.son")
     private var relais: (fm: AudioObjectID, sortie: AudioObjectID)?
     private var relaisEnRoute = false, echecs = 0, pasAvant = Date.distantPast
+    private var retardRelais = 0.0          // ms, mesuré au départ du relais
+    private var debutsVus: UInt64 = 0
     // Écriture annoncée par la page (restauration) et témoin d'une restauration interrompue.
     private var occupation: String?
     private var ecrits: [Int] = [], echecEcriture = false, douteux = false, temoinPose = false
@@ -297,6 +395,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           horsEcran: capture ? tailleCapture : essaiSouris ? tailleSouris : nil,
                           essaiSouris: essaiSouris && !capture)
         panneau.fenetre.delegate = self
+        if !dev, !capture { Pilote.ecouter { [weak self] in self?.panneau } }
 
         for sel in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice] {
             var a = adresse(sel)
@@ -384,7 +483,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }
         // Sans réponse de la machine, on sort quand même : l'origine de SYNC reste notée pour la prochaine fois.
-        midi.suivre(false) { fin() }
+        midi.suivre(false) { _ in fin() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 4) { fin() }
         return .terminateLater
     }
@@ -574,12 +673,14 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         son.async { [moteur] in
             var panne: String?
             do { try moteur.demarrer(fm, sortie) } catch { panne = (error as? Panne)?.message ?? "\(error)" }
+            let retard = panne == nil ? (moteur.retardMs() * 10).rounded() / 10 : 0
             DispatchQueue.main.async { [self] in
                 relaisEnRoute = false; erreur = panne
                 if let _ = panne {
                     echecs += 1
                     pasAvant = Date().addingTimeInterval([3, 10, 30][min(echecs, 3) - 1])
                 } else {
+                    retardRelais = retard.isFinite ? retard : 0
                     relais = (fm.id, sortie.id); echecs = 0; pasAvant = .distantPast
                     derniersTours = 0; muetDepuis = Date()
                 }
@@ -608,7 +709,8 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ["connecte": midi.present,
          "relais": ["marche": marche, "message": message, "sortie": reglages.string(forKey: "sortie") ?? "",
                     "sortieMac": sortieMac?.nom ?? "", "sorties": sorties.map { ["uid": $0.uid, "nom": $0.nom] },
-                    "volume": Double(moteur.partage.pointee.gain), "niveau": niveau, "micro": micro, "sature": sature] as [String: Any],
+                    "volume": Double(moteur.partage.pointee.gain), "niveau": niveau, "micro": micro, "sature": sature,
+                    "retard": relais != nil && marche ? retardRelais : 0] as [String: Any],
          "clavier": ["choisi": clavierChoisi, "auto": clavierAuto ?? NSNull(), "liste": claviers,
                      "branche": midi.nomClavier.isEmpty ? NSNull() : midi.nomClavier as Any, "direct": midi.clavierDirect] as [String: Any],
          "tempo": ["possible": fmMidi, "synchro": synchro, "bpm": bpm, "joue": joue,
@@ -626,6 +728,13 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func battement() {
+        // Quinze fois par seconde : la page a le début de son en moins de 100 ms.
+        let debuts = moteur.partage.pointee.debuts
+        if debuts != debutsVus {
+            debutsVus = debuts
+            let age = Double(AudioConvertHostTimeToNanos(AudioGetCurrentHostTime())) - Double(AudioConvertHostTimeToNanos(moteur.partage.pointee.debutHeure))
+            if relais != nil { panneau.emettre("son", ["quand": Date().timeIntervalSince1970 * 1000 - age / 1e6]) }
+        }
         let c = moteur.partage.pointee.crete; moteur.partage.pointee.crete = 0
         niveau = relais != nil && c > 0 ? (max(0, min(1, 1 + 20 * Double(log10(c)) / 60)) * 100).rounded() / 100 : 0
         enregistreur.surveiller()
@@ -704,7 +813,12 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 reglages.set(s, forKey: "synchro"); if joue { midi.transport(false); joue = false }; appliquerTempo(); oui()
             case "tempo.reposer":                      // après une restauration des réglages de la machine
                 guard fmMidi else { throw Panne(message: "FM-1 non branché") }
-                midi.suivre(synchro, reposer: true) { DispatchQueue.main.async { self.publier(); fin([:], nil) } }
+                midi.suivre(synchro, reposer: true) { ok in
+                    DispatchQueue.main.async {
+                        self.publier()
+                        if ok { fin([:], nil) } else { fin(nil, "Réglages restaurés, mais SYNC n’a pas pu être reposé sur le FM-1 : vérifie-le sur la machine.") }
+                    }
+                }
             case "occupe":
                 guard let o = a["oui"] as? Bool else { throw Panne(message: "occupe : oui manquant") }
                 occuper(o, a["texte"] as? String, reussi: a["ok"] as? Bool ?? true); oui()
@@ -775,10 +889,47 @@ func icone(_ dossier: String) {
     }
 }
 
+// MARK: - Télécommande
+
+/// `FM-1 --pilote <etat|lecture|arret|random|annuler> [piste]` parle à l'appli ouverte par notification entre programmes :
+/// rien à l'écran, et le port MIDI reste à elle seule. Les ordres permis sont dans ihm/pilote.js.
+enum Pilote {
+    static let demande = Notification.Name(uidFm1 + ".pilote"), reponse = Notification.Name(uidFm1 + ".pilote.reponse")
+
+    @MainActor static func ecouter(_ panneau: @escaping @MainActor () -> Panneau?) {
+        let c = DistributedNotificationCenter.default()
+        _ = c.addObserver(forName: demande, object: nil, queue: .main) { n in
+            let m = (n.object as? String ?? "").split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard m.count == 3 else { return }
+            MainActor.assumeIsolated {
+                panneau()?.piloter(m[1], Int(m[2]) ?? 0) { r in
+                    c.postNotificationName(reponse, object: m[0] + "|" + r, userInfo: nil, deliverImmediately: true)
+                }
+            }
+        }
+    }
+
+    static func commander(_ ordre: String, _ piste: String) -> Int32 {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: uidFm1).isEmpty else { print("KarMAC n'est pas ouverte"); return 2 }
+        let c = DistributedNotificationCenter.default(), id = UUID().uuidString
+        var recu: String?
+        let o = c.addObserver(forName: reponse, object: nil, queue: .main) { n in
+            if let t = n.object as? String, t.hasPrefix(id + "|") { recu = String(t.dropFirst(id.count + 1)) }
+        }
+        defer { c.removeObserver(o) }
+        c.postNotificationName(demande, object: "\(id)|\(ordre)|\(piste)", userInfo: nil, deliverImmediately: true)
+        let fin = Date().addingTimeInterval(15)
+        while recu == nil, Date() < fin { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        print(recu ?? "pas de réponse en 15 s")
+        return recu.map { $0.hasPrefix("erreur") ? 1 : 0 } ?? 1
+    }
+}
+
 // MARK: - Départ
 
 let args = CommandLine.arguments
 if args.count > 2, args[1] == "--icone" { icone(args[2]); exit(0) }
+if args.count > 2, args[1] == "--pilote" { exit(Pilote.commander(args[2], args.count > 3 ? args[3] : "")) }
 if args.count > 1, args[1] == "--essai-midi" { exit(essaiMidi()) }
 if args.count > 1, args[1] == "--essai-file" { exit(essaiFile()) }
 if args.count > 1, args[1] == "--essai-sync" { exit(essaiSync()) }

@@ -150,6 +150,23 @@ import Foundation
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: d5.path)
         let r = Wav.reprendre(d5)
         dit("reprise : le fichier est fini et le dossier de travail parti", r.map(\.nom) == ["retrouvee.wav"] && !fm.fileExists(atPath: mort.path))
+        // rien à récupérer (série sans passage gardé, prise.json absent ou illisible) : le dossier part à la Corbeille
+        let d6 = racine.appendingPathComponent("vide")
+        let marque = "essai-\(getpid())"
+        let morts = ["sans-voie", "sans-json", "illisible"].map { d6.appendingPathComponent(".en-cours/999999-\(marque)-\($0)") }
+        for m in morts + [d6.appendingPathComponent(".en-cours/\(getppid())-\(marque)")] {
+            try fm.createDirectory(at: m, withIntermediateDirectories: true)
+            try Data([0, 0, 0, 0]).write(to: m.appendingPathComponent("passe-1.brut"))
+        }
+        try Wav.noter(Prise(base: "serie", taux: 0, dossier: true, voies: []), morts[0])
+        try Data("{".utf8).write(to: morts[2].appendingPathComponent("prise.json"))
+        dit("sans voie, sans prise.json ou illisible : rien de fabriqué, dossier parti", Wav.reprendre(d6).isEmpty && visibles(d6).isEmpty && morts.allSatisfy { !fm.fileExists(atPath: $0.path) })
+        dit("sans prise.json mais programme vivant : intact", fm.fileExists(atPath: d6.appendingPathComponent(".en-cours/\(getppid())-\(marque)/passe-1.brut").path))
+        let corbeille = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+        let jetes = morts.map { corbeille.appendingPathComponent($0.lastPathComponent) }
+        dit("à la Corbeille, pas effacé", jetes.allSatisfy { fm.fileExists(atPath: $0.appendingPathComponent("passe-1.brut").path) })
+        jetes.forEach { try? fm.removeItem(at: $0) }           // les seuls dossiers de cet essai
+
         dit("dossier qui refuse dès le départ : une erreur claire", (try? Wav.preparer(URL(fileURLWithPath: "/dev/null/x"))) == nil)
 
         let prises = Wav.prises(d2) + Wav.prises(d1, 2)

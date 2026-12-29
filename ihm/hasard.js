@@ -28,40 +28,57 @@ export function jeuDe(p, bpm) {
   return { notes: trois, duree: Math.max(110, Math.min(600, mediane(longueurs))) };
 }
 
+// Ce que la piste demande à la voix : des accords écrits ou le mode Accord, des slides. Tous les pas, même hors de la boucle.
+export function besoinsDe(p) {
+  const joues = (p.pas ?? []).filter((x) => x.temps === 'note');
+  return { accords: p.params[49] !== 0 || joues.some((x) => x.notes.length > 1), slides: joues.some((x) => x.glisse) };
+}
+
 export function creerHasard(ctx) {
   const { karma } = ctx;
-  let labo = null;                 // {version, demander}
+  let labo = null;                 // {version, ouverture, fermer} : un seul par version, même pendant son chargement
   const recents = {};              // piste -> derniers modèles ou kits sortis, pour ne pas y revenir tout de suite
   const enCours = new Map();       // piste -> un clic de plus attend
   let tirages = {};
   try { tirages = JSON.parse(globalThis.localStorage?.getItem(MEMOIRE) ?? '{}') ?? {}; } catch { /* sans mémoire */ }
 
-  async function ouvrirLabo() {
+  function ouvrirLabo() {
     const { version } = karma.etat.machine;
-    if (labo?.version === version) return labo;
-    labo?.worker.terminate();
+    if (labo?.version === version) return labo.ouverture;
+    labo?.fermer('labo remplacé');
     const worker = new Worker(new URL('./jumeau/labo-worker.js', import.meta.url), { type: 'module' });
     const attentes = new Map();
     let n = 0;
+    let ferme = '';                // la raison : rien ne doit attendre un worker arrêté
+    const moi = { version };
+    moi.fermer = (raison) => {
+      ferme = raison;
+      worker.terminate();
+      for (const a of attentes.values()) a.reject(new Error(raison));
+      attentes.clear();
+      if (labo === moi) labo = null;                   // raté ou arrêté : le clic suivant recommence
+    };
     worker.addEventListener('message', ({ data }) => {
       const a = attentes.get(data.id);
       attentes.delete(data.id);
       if (data.erreur) a?.reject(new Error(data.erreur)); else a?.resolve(data.resultat);
     });
-    worker.addEventListener('error', () => {
-      for (const a of attentes.values()) a.reject(new Error('labo arrêté'));
-      attentes.clear();
-      labo = null;
-    });
+    worker.addEventListener('error', () => moi.fermer('labo arrêté'));
     const demander = (message) => {
+      if (ferme) return Promise.reject(new Error(ferme));
       const a = Promise.withResolvers();
       attentes.set(++n, a);
       worker.postMessage({ id: n, ...message });
       return a.promise;
     };
-    labo = { version, worker, demander };
-    await demander({ wasm: await wasmDe(version) });
-    return labo;
+    labo = moi;
+    moi.ouverture = (async () => {
+      try {
+        await demander({ wasm: await wasmDe(version) });
+        return { demander };
+      } catch (erreur) { moi.fermer(erreur.message); throw erreur; }
+    })();
+    return moi.ouverture;
   }
 
   const retenir = (piste, x, combien) => { recents[piste] = [x, ...(recents[piste] ?? []).filter((y) => y !== x)].slice(0, combien); };
@@ -83,14 +100,14 @@ export function creerHasard(ctx) {
     const nom = karma.etat.machine.moteurs[moteur];
     const { demander } = await ouvrirLabo();
     const r = await demander({
-      demande: { piste, moteur, nom, presets: karma.etat.sons[moteur].presets, params: [...p.params], evite: recents[piste], ...jeuDe(p, karma.etat.globaux[0]) },
+      demande: { piste, moteur, nom, presets: karma.etat.sons[moteur].presets, params: [...p.params], evite: recents[piste], ...jeuDe(p, karma.etat.globaux[0]), ...besoinsDe(p) },
     });
     if (karma.etat.pistes[piste].moteur !== moteur) return;                // le moteur a changé pendant le tirage
     if (r.modele !== null) retenir(piste, r.modele, nom === 'PLAITS' ? 5 : 2);
     const change = Object.entries(r.son).map(([id, v]) => [Number(id), v]).filter(([id, v]) => p.params[id] !== v);
     tirages[piste] = { moteur, preset, son: change.filter(([id]) => id >= karma.etat.machine.pE0) };       // avant : la carte se relit à chaque réglage
     try { globalThis.localStorage?.setItem(MEMOIRE, JSON.stringify(tirages)); } catch { /* sans mémoire */ }
-    await ctx.transaction(`Son au hasard, piste ${piste + 1}`, () => Promise.all(change.map(([id, v]) => karma.regler(piste, id, v))));
+    await ctx.transaction(`Son au hasard, piste ${piste + 1}`, () => karma.reglerSon(piste, change));
   }
 
   return {

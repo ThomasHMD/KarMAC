@@ -234,6 +234,17 @@ final class Panneau: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDele
         }
     }
 
+    /// Un ordre de la télécommande (ihm/pilote.js, qui tient la liste des ordres) ; `fin` reçoit la réponse en JSON.
+    func piloter(_ ordre: String, _ piste: Int, fin: @escaping (String) -> Void) {
+        vue.callAsyncJavaScript("if (!window.fm1?.piloter) throw new Error('l’appli s’ouvre encore'); return JSON.stringify(await window.fm1.piloter(o, p))",
+                                arguments: ["o": ordre, "p": piste], in: nil, in: .page) { r in
+            switch r {
+            case .success(let v): fin(v as? String ?? "null")
+            case .failure(let e): fin("erreur : " + ((e as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? e.localizedDescription))
+            }
+        }
+    }
+
     /// Vers le JavaScript (voir pont-natif.js).
     func emettre(_ type: String, _ donnees: Any) {
         vue.callAsyncJavaScript("window.__fm1?.(t, d)", arguments: ["t": type, "d": donnees], in: nil, in: .page, completionHandler: nil)
@@ -524,10 +535,19 @@ final class Fichiers {
         p.beginSheetModal(for: fenetre) { [self] r in
             guard r == .OK, let u = p.url else { fin(["annule": true], nil); return }
             do {
-                let d = try Data(contentsOf: u)
-                guard d.count < 20_000_000, let o = objet(d), let s = String(data: d, encoding: .utf8),
+                var d = try Data(contentsOf: u)
+                guard d.count < 20_000_000, var o = objet(d), var s = String(data: d, encoding: .utf8),
                       ["sloop-backup", "fm1-son", "fm1-morceau"].contains(o["format"] as? String ?? "") || u.lastPathComponent.hasSuffix(".fm1son.json")
                 else { throw Panne(message: "Ce fichier n'est ni une sauvegarde, ni un morceau, ni un son du FM-1.") }
+                // Comme au dépôt par glisser (sauvegardes.js) : venue d'ailleurs, une copie automatique devient une version
+                // gardée, sinon le tri des automatiques la réécrit ou la jette.
+                if let fm1 = o["fm1"] as? [String: Any], fm1["automatique"] as? Bool == true {
+                    var propre: [String: Any] = ["note": fm1["note"] as? String ?? "", "automatique": false, "syncOrigine": fm1["syncOrigine"] ?? NSNull()]
+                    if let n = fm1["nom"] as? String, !n.isEmpty { propre["nom"] = n }
+                    o["fm1"] = propre
+                    d = try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+                    s = String(decoding: d, as: UTF8.self)
+                }
                 fin(["nom": try poser(d, nettoyer(u.lastPathComponent), remplacer: false).lastPathComponent, "contenu": s], nil)
             } catch { fin(nil, (error as? Panne)?.message ?? error.localizedDescription) }
         }

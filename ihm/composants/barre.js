@@ -12,6 +12,16 @@ const SATURE = {
   ecoute: { mot: 'Saturé', faire: 'La sortie du Mac sature : baisse Écoute.' },
   fm1: { mot: 'FM-1 à fond', faire: 'Le FM-1 arrive déjà à fond : baisse MASTER ou le Volume de la piste.' },
 };
+// Le synthé lui-même n'arrive plus à suivre : passe devant « saturé », et se dit aussi au casque.
+function surchargeDe({ surcharge, pistes }) {
+  if (!surcharge) return null;
+  const p = pistes[surcharge.piste];
+  const moteur = surcharge.piste === 3 ? 'Batterie' : p?.nomMoteur ? p.nomMoteur.charAt(0) + p.nomMoteur.slice(1).toLowerCase() : '';
+  return {
+    mot: `FM-1 à bout (${Math.round(surcharge.cpu * 100)} %)`,
+    faire: `Le synthé n’arrive plus à calculer tous les sons : ça craque. La piste la plus lourde est la ${surcharge.piste + 1}${moteur ? ` (${moteur})` : ''} : coupe-la ou change son son.`,
+  };
+}
 const bouton = (texte, classe = 'btn', nom) => {
   const b = elt('button', classe, texte);
   b.type = 'button';
@@ -237,13 +247,15 @@ export function monter(racine, ctx) {
       vu.style.setProperty('--niv', `${Math.round(r.niveau * 100)}%`);
       vu.setAttribute('aria-valuenow', Math.round(r.niveau * 100));
       const sature = SATURE[r.sature];
-      vu.classList.toggle('sature', Boolean(sature));
-      poserTexte(vuMot, sature?.mot ?? '');
-      vu.setAttribute('aria-valuetext', sature?.mot ?? `${Math.round(r.niveau * 100)} %`);
-      info(vu, sature?.faire ?? '');
+      const bout = la ? surchargeDe(k) : null;
+      const alerte = bout ?? sature;
+      vu.classList.toggle('sature', Boolean(alerte));
+      poserTexte(vuMot, alerte?.mot ?? '');
+      vu.setAttribute('aria-valuetext', alerte?.mot ?? `${Math.round(r.niveau * 100)} %`);
+      info(vu, alerte?.faire ?? '');
       info(parVolume, sature?.faire ?? '');
       micro.hidden = !r.marche || r.micro === 'ok';
-      vu.hidden = !r.marche || r.micro !== 'ok';
+      vu.hidden = !bout && (!r.marche || r.micro !== 'ok');    // au casque, seule la surcharge le montre
       poserTexte(micro, r.micro === 'refuse' ? 'Micro refusé' : 'Micro en attente');
       info(micro, 'Ouvrir les réglages du Mac pour autoriser le micro (nécessaire au son)');
       const c = e.clavier;
@@ -282,6 +294,7 @@ export function monter(racine, ctx) {
   const fins = [
     pont.sur('etat', (e) => { etatPont = e; prevoir(); }),
     ctx.lecture.sur(prevoir),
+    karma.sur('surcharge', prevoir),
     karma.sur('change', ({ portee, id }) => { if (portee !== 'pas' && portee !== 'param' && (portee !== 'global' || id === 0)) prevoir(); }),
     karma.sur('progres', ({ etape, fait, total }) => { progres = etape === 'pas' ? `séquences ${Math.round((fait / total) * 100)} %` : `${etape} ${fait}/${total}`; prevoir(); }),
   ];

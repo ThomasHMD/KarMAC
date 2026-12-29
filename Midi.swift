@@ -391,8 +391,9 @@ final class Midi {
         return true
     }
 
-    /// Tient SYNC = USB (ou le rend). `reposer` : après une restauration des réglages. `fin` : sur un fil de côté.
-    func suivre(_ oui: Bool, reposer: Bool = false, attendre: Bool = false, fin: (() -> Void)? = nil) {
+    /// Tient SYNC = USB (ou le rend). `reposer` : après une restauration des réglages. `fin` : sur un fil de côté, avec
+    /// la réussite, une fois les essais faits.
+    func suivre(_ oui: Bool, reposer: Bool = false, attendre: Bool = false, fin: ((Bool) -> Void)? = nil) {
         verrou.lock(); demandeSync += 1; let n = demandeSync; verrou.unlock()
         func essai(_ reste: Int) {
             verrou.lock(); let perime = n != demandeSync, derniere = derniereOrigine; verrou.unlock()
@@ -400,10 +401,10 @@ final class Midi {
             if !perime && fm != 0 {
                 if let g = trouver() { fait = oui ? poser(g) : rendre(g, enAttente ?? (reposer ? derniere : nil)) }
                 else { fait = false }
-            }
+            } else if !perime && reste < 3 { fait = false }       // débranché entre deux essais : toujours pas fait
             // Machine encore en démarrage : on réessaie.
-            if !fait && reste > 0 && fin == nil && !attendre { questions.asyncAfter(deadline: .now() + 2) { essai(reste - 1) } }
-            else { fin?() }
+            if !fait && reste > 0 && !attendre { questions.asyncAfter(deadline: .now() + 2) { essai(reste - 1) } }
+            else { fin?(fait) }
         }
         if attendre { questions.sync { essai(0) } } else { questions.async { essai(3) } }
     }

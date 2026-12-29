@@ -8,11 +8,10 @@
 //   await entree.refaire();   // -> {remis, sautes}
 //
 // Les globaux de branchement (OUT, SYNC, IN, canaux MIDI, KNOBS) ne sont jamais ni gardés ni réécrits.
-import { effetGlobal } from './karma.js';
+import { GLOBAUX_DE_PISTE, effetGlobal } from './karma.js';
 
 export const GLOBAUX_EXCLUS = Object.freeze([12, 13, 14, 24, 33, 34, 35, 36, 103]);
-// Globaux qui montrent la piste choisie (les écrire sur une autre piste écrirait à côté).
-export const GLOBAUX_DE_PISTE = Object.freeze([45, 53, 54, 55, 56, 57, 58, 59, 83, 99, 100, 101, 102]);
+export { GLOBAUX_DE_PISTE };
 const HARMONIE = [104, 105];          // KEY, MODE : reflet de ROOT et SCL de la piste 1
 const ROOT = 25;
 const SCL = 26;
@@ -195,13 +194,14 @@ export async function appliquer(karma, cible, initial, { retablir = true, origin
   for (let tour = 0; tour < 2; tour++) {
     const travaux = [];
     const pas = new Map();
+    const reglages = new Map();
     for (const [cle, v] of cible) {
       if (touches.has(cle) || (!retablir && !change(cle))) continue;
       const [sorte, t, i, champ, voie] = cle.split(':');
       if (sorte === 'p') {
         const la = karma.etat.pistes[t].params[i];
         const d = karma.desc(Number(t), Number(i));
-        if (la !== v && d && d.min !== d.max) travaux.push(karma.regler(Number(t), Number(i), v, { origine }));
+        if (la !== v && d && d.min !== d.max) reglages.set(Number(t), [...(reglages.get(Number(t)) ?? []), [Number(i), v]]);
       } else if (sorte === 's') {
         const k = `${t}:${i}`;
         const e = pas.get(k) ?? { voies: [] };
@@ -210,6 +210,7 @@ export async function appliquer(karma, cible, initial, { retablir = true, origin
         pas.set(k, e);
       }
     }
+    for (const [t, l] of reglages) travaux.push(karma.reglerSon(t, l, { origine }));
     await attendre(travaux);
     await karma.vider();
     const ecritures = [];

@@ -569,6 +569,19 @@ async function directe() {
   }
   fermer(a.x);
 
+  titre('Direct : un trou dans les numéros de l’heure');
+  {
+    const t = await installer();
+    await t.d.connexion();
+    const base = nomHeure(new Date(t.h.t));
+    const contenu = await t.x.pont.appeler('fichiers.lire', { nom: `${base}.json` });
+    await t.x.pont.appeler('fichiers.ecrire', { nom: `${base} 3.json`, contenu });    // « 10h 2 » a été renommé
+    await t.tourner();
+    await t.avancer(LENT + ECART);
+    verifier(t.ecrits.at(-1) === `${base} 3.json`, `la copie suit le dernier numéro de l’heure, pas le premier trou : ${t.ecrits}`);
+    fermer(t.x);
+  }
+
   titre('Direct : élagage sur 40 jours');
   {
     const dossier = new Map();
@@ -705,8 +718,214 @@ async function touches() {
   verifier([0, 21, 52, 53, 66, 79, 80, 108, 127].every((n) => { const k = toucheProche(n, 0); return k >= 0 && k < 27 && (53 + k - n) % 12 === 0; }), 'note d’ailleurs : même note, ramenée sur les 27 touches');
 }
 
-// `node essais/tout.mjs solidite` (ou `directe`, `touches`) ne joue que cette partie ; sans argument, elles tournent à côté du reste.
-const PARTIES = { solidite, directe, touches };
+/* ---- le retard du son sur le dessin, et l'alerte de surcharge ---- */
+async function telecommande() {
+  titre('Télécommande');
+  const { creerPilote, ORDRES } = await import('../ihm/pilote.js');
+  const faits = [];
+  const lecture = { joue: false, basculer: async () => { faits.push('lecture'); lecture.joue = true; }, arreter: async () => { faits.push('arret'); lecture.joue = false; } };
+  const karma = { etat: { connecte: true, pret: true, globaux: [95], pistes: [{}, {}, {}, {}], surcharge: null }, nomSon: (i) => `son ${i + 1}` };
+  let etat = null;
+  const piloter = creerPilote({ karma, miroir: null, lecture, pont: { sur: (_, f) => { etat = f; } },
+    histoire: { annuler: async () => faits.push('annuler') }, hasard: { tirer: async (i) => faits.push(`random ${i}`) } });
+  etat({ relais: { marche: true, retard: 10 }, tempo: { synchro: true } });
+  const refus = (o, p) => piloter(o, p).then(() => null, (e) => e.message);
+  verifier((await piloter('lecture')).joue && (await piloter('lecture')).joue && faits.join() === 'lecture', 'lecture deux fois : une seule bascule');
+  verifier(!(await piloter('arret')).joue && !(await piloter('arret')).joue && faits.join() === 'lecture,arret', 'arrêt deux fois : un seul arrêt');
+  await piloter('random', 4); await piloter('annuler');
+  verifier(faits.slice(2).join() === 'random 3,annuler', `Random et annulation (${faits})`);
+  verifier(/piste/.test(await refus('random', 5)) && /piste/.test(await refus('random')) && /inconnu/.test(await refus('effacer')) && faits.length === 4, 'piste ou ordre faux : refusé, rien de fait');
+  const e = await piloter('etat');
+  verifier(e.synchro && e.bpm === 95 && e.pistes[2] === 'son 3' && e.relais.retard === 10 && ORDRES.length === 5, `état (${JSON.stringify(e)})`);
+  karma.etat.pret = false;
+  verifier(/prêt/.test(await refus('lecture')) && (await piloter('etat')).connecte, 'FM-1 pas prêt : l’état répond, le reste refuse');
+}
+
+async function retardEtSurcharge() {
+  const { Miroir, retardDe, premierSon, RETARD_MACHINE, RETARD_ECRAN } = await import('../ihm/jumeau/miroir.js');
+  const fixe = RETARD_MACHINE - RETARD_ECRAN;          // de l'ordre au son, moins le temps de voir l'image
+  const { creerSurcharge } = await import('../ihm/karma.js');
+
+  titre('Retard du son');
+  verifier(retardDe({ marche: true, retard: 23.4 }) === 23.4 && retardDe({ marche: false, retard: 23.4 }) === 0 && retardDe({ marche: true }) === 0,
+    'retard du relais quand le son passe par le Mac, 0 sinon');
+  verifier(RETARD_MACHINE === 8 && RETARD_ECRAN === 20, 'les deux constantes mesurées');
+  const monte = async (etat = {}) => {
+    const abonnes = {};
+    const ancres = [];
+    const karma = { etat: { connecte: false, pistes: [], machine: { version: '' }, transport: { joue: false }, ...etat }, sur: (type, fn) => { abonnes[type] = fn; return () => {}; }, lireObjets: async () => { throw new Error('déconnecté'); } };      // rien à recharger
+    const jumeau = { sysex: async () => new Uint8Array(8), sur: () => () => {}, accorder: async () => false, lecture: async () => {}, avancer: async () => {}, suivre: async (a) => { ancres.push(a); }, boutons: () => {}, touches: () => {}, encodeur: () => {} };
+    const miroir = new Miroir(karma, jumeau);
+    await miroir.demarrer();
+    ancres.length = 0;
+    return { miroir, abonnes, ancres };
+  };
+  { // lancée par le Mac
+    const { miroir, ancres } = await monte();
+    miroir.retardSon = 20;
+    verifier(!ancres.length, 'à l’arrêt : rien n’est envoyé');
+    miroir.horloge({ joue: true, compte: 0, heure: 1000000, bpm: 120 });
+    await attendre(20);
+    verifier(ancres.length === 1 && ancres[0].depart && ancres[0].quand === 1000020 + fixe, `Mac : départ retardé de 20 ms (${JSON.stringify(ancres)})`);
+    miroir.retardSon = 35.5;
+    verifier(ancres.length === 2 && !ancres[1].depart && ancres[1].quand === 1000035.5 + fixe, `Mac : changé en route, sans repartir (${JSON.stringify(ancres[1])})`);
+    miroir.retardSon = 35.5;
+    verifier(ancres.length === 2, 'même valeur : rien');
+    miroir.horloge({ joue: true, compte: 24, heure: 1000500, bpm: 120 });
+    verifier(ancres[2]?.quand === 1000535.5 + fixe && ancres[2].noires === 1, 'Mac : les temps suivants aussi');
+    miroir.arreter();
+  }
+  { // PLAY appuyé sur la machine
+    const { miroir, abonnes, ancres } = await monte();
+    miroir.retardSon = 20;
+    abonnes.stat({ joue: false, bpm: 120, ms: 1000, quand: 5000, trajet: 2 });
+    abonnes.stat({ joue: true, bpm: 120, ms: 1060, quand: 5060, trajet: 2 });
+    await attendre(20);
+    verifier(ancres.length === 1 && ancres[0].depart && ancres[0].quand === 1030 + 4000 + 20 + fixe, `machine : départ retardé de 20 ms (${JSON.stringify(ancres)})`);
+    miroir.retardSon = 0;
+    verifier(ancres.length === 2 && !ancres[1].depart && ancres[1].quand === 5030 + fixe, `machine : changé en route (${JSON.stringify(ancres[1])})`);
+    miroir.arreter();
+  }
+
+  titre('Départ sur le premier son');
+  // Quatre pistes de 16 doubles croches à 120 BPM (125 ms le pas) ; la piste 1 sonne au pas `au`.
+  const pistes = (au, extra = {}) => [0, 1, 2, 3].map((t) => ({
+    params: Object.assign([], { 29: 16, 30: 2, 31: 0 }), niveau: 100, muet: false, solo: false, ...(t ? {} : extra),
+    pas: Array.from({ length: 16 }, (_, i) => (t === 0 && i === au ? { notes: [60], temps: 'note', decalage: 0 } : t === 3 ? { voies: [{ actif: false }], decalage: 0 } : { notes: [], temps: 'silence', decalage: 0 })),
+  }));
+  verifier(premierSon({ pistes: pistes(0), globaux: [] }, 120) === 0 && premierSon({ pistes: pistes(4), globaux: [] }, 120) === 500, 'premier pas qui sonne : au tempo et à la division');
+  verifier(premierSon({ pistes: pistes(0, { muet: true }), globaux: [] }, 120) === null, 'piste muette : ne compte pas');
+  const batterie = pistes(8);
+  batterie[3].pas[2] = { voies: [{ actif: true }], decalage: 0 };
+  verifier(premierSon({ pistes: batterie, globaux: [] }, 120) === 250, 'la frappe de batterie avant la note');
+  // Deux STAT : arrêté à 5000, « je joue » à 5120 (heure du Mac) ; le milieu donne 5060, le départ réel est 5015.
+  const depart = async ({ au = 0, sonAvant = null, sonApres = null, relais = 30, muet = false }) => {
+    const { miroir, abonnes, ancres } = await monte({ pistes: pistes(au, { muet }), globaux: [] });
+    miroir.retardSon = relais;
+    abonnes.stat({ joue: false, bpm: 120, ms: 1000, quand: 5000, trajet: 2 });
+    if (sonAvant !== null) miroir.son({ quand: sonAvant });
+    abonnes.stat({ joue: true, bpm: 120, ms: 1120, quand: 5120, trajet: 2 });
+    await attendre(20);
+    if (sonApres !== null) miroir.son({ quand: sonApres });
+    miroir.arreter();
+    return { ancres, quand: ancres.at(-1).quand - relais - fixe };
+  };
+  let r = await depart({ sonAvant: 5015 + RETARD_MACHINE });
+  verifier(r.quand === 5015 && r.ancres.length === 1 && r.ancres[0].depart, `son avant le STAT : départ calé (${r.quand})`);
+  r = await depart({ sonApres: 5015 + RETARD_MACHINE });
+  verifier(r.quand === 5015 && r.ancres.length === 2 && !r.ancres[1].depart, `son après le STAT : corrigé sans repartir (${r.quand})`);
+  r = await depart({ au: 4, sonApres: 5015 + RETARD_MACHINE + 500 });
+  verifier(r.ancres.length === 1 && r.quand === 5060, `trop tard pour la fenêtre du son (${r.quand})`);
+  r = await depart({ au: 2, sonApres: 5015 + RETARD_MACHINE + 250 });
+  verifier(r.quand === 5015, `premier pas vide : l’attente est retirée (${r.quand})`);
+  r = await depart({ sonApres: 5300 });
+  verifier(r.ancres.length === 1 && r.quand === 5060, `note jouée au clavier, hors des deux STAT : ignorée (${r.quand})`);
+  r = await depart({ sonApres: 4900 });
+  verifier(r.ancres.length === 1 && r.quand === 5060, `son d’avant l’arrêt : ignoré (${r.quand})`);
+  r = await depart({ muet: true, sonApres: 5015 + RETARD_MACHINE });
+  verifier(r.ancres.length === 1 && r.quand === 5060, `piste muette, rien à attendre : milieu gardé (${r.quand})`);
+  r = await depart({ relais: 0, sonAvant: 5015 + RETARD_MACHINE, sonApres: 5015 + RETARD_MACHINE });
+  verifier(r.ancres.length === 1 && r.quand === 5060, `relais arrêté : le son est ignoré (${r.quand})`);
+  { // lancée par le Mac : l'heure est déjà exacte
+    const { miroir, ancres } = await monte({ pistes: pistes(0), globaux: [] });
+    miroir.retardSon = 30;
+    miroir.horloge({ joue: true, compte: 0, heure: 1000000, bpm: 120 });
+    await attendre(20);
+    miroir.son({ quand: 1000050 });
+    verifier(ancres.length === 1, 'lancée par le Mac : le son ne change rien');
+    miroir.arreter();
+  }
+
+  titre('Surcharge');
+  // Une réponse de STAT : processeur ×256, coûts des quatre pistes, demi-tampons perdus.
+  const stat = (perdus, { cpu = 246, couts = [100, 900, 200, 300], taille = 205, trous = 0 } = {}) => {
+    const a = new Uint8Array(taille);
+    const poser = (i, v) => { for (let k = 0; k < 5 && i + k < taille; k++) a[i + k] = Math.floor(v / 2 ** (7 * k)) & 127; };
+    poser(25, cpu);
+    couts.forEach((c, k) => poser(70 + 5 * k, c));
+    if (taille >= 205) poser(200, perdus);
+    poser(95, trous);
+    return a;
+  };
+  // `parSeconde` pertes par seconde pendant `ms`, un STAT toutes les 100 ms
+  const jouer = (suivre, horloge, ms, parSeconde) => {
+    let r = null;
+    for (let fin = horloge.t + ms; horloge.t < fin;) {
+      horloge.t += 100;
+      horloge.n += parSeconde / 10;
+      r = suivre(horloge.t, stat(Math.floor(horloge.n)));
+    }
+    return r;
+  };
+  {
+    const suivre = creerSurcharge();
+    const h = { t: 0, n: 0 };
+    verifier(jouer(suivre, h, 3000, 0) === null, 'sans perte : rien');
+    verifier(jouer(suivre, h, 2000, 5) === null, 'deux secondes de pertes : rien encore');
+    const vu = jouer(suivre, h, 3500, 5);
+    verifier(vu && vu.piste === 1 && Math.abs(vu.cpu - 246 / 256) < 1e-9 && vu.perdus >= 4, `trois secondes : alerte (${JSON.stringify(vu)})`);
+    verifier(jouer(suivre, h, 2000, 0) !== null, '2 s sans perte : elle tient');
+    verifier(jouer(suivre, h, 4000, 0) === null, 'quatre bonnes secondes sans perte : elle retombe');
+    verifier(jouer(suivre, h, 8000, 1.5)?.perdus > 0, 'une perte et demie par seconde, ça s’entend : alerte');
+    verifier(jouer(suivre, h, 6500, 0) === null, 'elle retombe encore');
+    jouer(suivre, h, 300, 30);
+    verifier(jouer(suivre, h, 6000, 0) === null, 'une rafale isolée (sauvegarde du FM-1) : rien');
+    verifier(jouer(suivre, h, 6000, 4)?.perdus >= 3, 'revient');
+    verifier(suivre(h.t + 100, stat(0)) === null, 'compteur reparti de zéro (machine redémarrée) : rien');
+    { // par le Mac : les paquets USB courts, pas les demi-tampons perdus
+      const mac = creerSurcharge();
+      let q = null;
+      for (let t = 0; t <= 8000; t += 100) q = mac(t, stat(Math.floor(t / 1000)), true);
+      verifier(q === null, 'par le Mac, des pertes que la réserve USB couvre : rien');
+      for (let t = 8100; t <= 14000; t += 100) q = mac(t, stat(8, { trous: Math.floor((t - 8000) / 500) }), true);
+      verifier(q === null, 'deux paquets courts par seconde : rien');
+      for (let t = 14100; t <= 20000; t += 100) q = mac(t, stat(8, { trous: 12 + Math.floor((t - 14000) / 50) }), true);
+      verifier(q?.perdus > 5, `vingt par seconde : alerte (${JSON.stringify(q)})`);
+      verifier(mac(20100, stat(8), false) === null, 'passé au casque : on repart de zéro');
+    }
+    const batterie = creerSurcharge();
+    let r = null;
+    for (let t = 0; t <= 3000; t += 100) r = batterie(t, stat(Math.floor(t / 100), { couts: [1, 2, 3, 4] }));
+    verifier(r?.piste === 3, 'la batterie compte parmi les pistes');
+    const vieux = creerSurcharge();
+    r = null;
+    for (let t = 0; t <= 4000; t += 100) r = vieux(t, stat(t / 100, { taille: 100 }));
+    verifier(r === null, 'réponse courte (vieux KARMA) : ignorée');
+  }
+  { // branchée sur karma.js : ce que la machine répond devient etat.surcharge
+    const x = await monter({});
+    const vrai = x.pont.sysex;
+    let mode = 'calme';
+    const depart = Date.now();
+    let perdus = 0;
+    x.pont.sysex = async (cmd, args, o) => {
+      const r = await vrai(cmd, args, o);
+      if (cmd !== CMD.STAT || mode === 'vrai') return r;
+      if (mode === 'charge') perdus = Math.floor((Date.now() - depart) / 100);
+      return stat(perdus, { taille: mode === 'court' ? 100 : 205, trous: perdus });       // le pont d'essai fait passer le son par le Mac
+    };
+    const annonces = [];
+    x.karma.sur('surcharge', (s) => annonces.push(s));
+    const modifs = [];
+    x.karma.sur('change', (c) => modifs.push(c.portee));
+    await x.karma.connecter();
+    modifs.length = 0;
+    mode = 'court';
+    await attendre(1200);
+    verifier(x.karma.etat.surcharge === null && !annonces.length, 'réponse courte : rien');
+    mode = 'charge';
+    await attendre(4300);
+    verifier(x.karma.etat.surcharge?.piste === 1 && annonces.length > 0, `apparaît (${JSON.stringify(x.karma.etat.surcharge)})`);
+    mode = 'calme';
+    await attendre(6200);
+    verifier(x.karma.etat.surcharge === null && annonces.at(-1) === null, 'disparaît');
+    verifier(!modifs.includes('surcharge'), 'aucune « modification » annoncée');
+    fermer(x);
+  }
+}
+
+// `node essais/tout.mjs solidite` (ou `directe`, `touches`, `retard`, `telecommande`) ne joue que cette partie ; sans argument, elles tournent à côté du reste.
+const PARTIES = { solidite, directe, touches, retard: retardEtSurcharge, telecommande };
 if (PARTIES[process.argv[2]]) {
   await PARTIES[process.argv[2]]().catch((e) => { verifier(false, e.stack); });
   process.stdout.write(JSON.stringify({ comptes: [...comptes], rates, notes }), () => process.exit(0));
@@ -1080,6 +1299,59 @@ for (let k = 0; k < 4; k++) {
   verifier(h.every((t, i) => !i || t - h[i - 1] >= 29), `30 ms entre deux écritures, paramètre ${1 + k}`);
 }
 notes.push(`rafale étalée : 200 changements en ${Math.round(duree)} ms -> ${trames.length} trames`);
+
+titre('Un son d’un coup');
+{ // le Trim baisse avant les autres réglages et ne remonte qu'après : sinon le mélange des deux sons sature
+  const { transaction } = await import('../ihm/histoire.js');
+  await karma.choisirSon(2, karma.etat.pistes[2].moteur, 1);
+  await karma.vider();
+  const [avant, montres] = [[...karma.etat.pistes[2].params], []];
+  const fin = karma.sur('change', (d) => { if (d.portee === 'param' && d.piste === 2 && d.id === 8) montres.push(d.valeur); });
+  const envoyes = (de) => m.journal.slice(de).filter((x) => x.cmd === CMD.TRACK_PARAM && x.args.length === 4 && x.args[0] === 2).map((x) => [x.args[1], lireV14(x.args, 2)]);
+  const enCreux = (l, trim, d, rel) => egal(l.slice(0, 2), [[8, d], [4, 0]]) && egal(l.slice(-2), [[4, rel], [8, trim]]) && l.slice(2, -2).every(([id]) => id !== 8 && id !== 4);
+  const neuf = [[1, 20], [8, avant[8] - 5], [37, avant[37] ? 0 : 2], [63, avant[63] === 3 ? 5 : 3], [64, 90 - (avant[64] === 90)], [65, 30 + (avant[65] === 30)], [66, 70 + (avant[66] === 70)]];
+  let de = m.journal.length;
+  const entree = await transaction(karma, 'Son', () => karma.reglerSon(2, neuf));
+  verifier(enCreux(envoyes(de), avant[8] - 5, avant[8] - 5 - 16, avant[4]), `Trim 8 dB plus bas et Release à zéro d’abord, remis en dernier (${JSON.stringify(envoyes(de))})`);
+  verifier((await Promise.all(neuf.map(([id]) => lireParam(m, 2, id)))).every((v, i) => v === neuf[i][1]), 'la machine a le son demandé');
+  de = m.journal.length;
+  await entree.annuler();
+  verifier(enCreux(envoyes(de), avant[8], avant[8] - 5 - 16, avant[4]), `annuler passe par le même creux (${JSON.stringify(envoyes(de))})`);
+  await karma.relire({ pas: false });
+  verifier(egal(karma.etat.pistes[2].params, avant), 'annuler rend le son d’avant');
+  verifier(!montres.some((v) => v < avant[8] - 5), `l’écran ne montre jamais le creux (${montres})`);
+  de = m.journal.length;
+  await karma.reglerSon(2, [[1, 33], [64, 44]]);
+  verifier(!envoyes(de).some(([id]) => id === 8), 'deux réglages : pas de creux');
+  // une écriture refusée en route : le Trim revient quand même
+  await refuse(() => karma.reglerSon(2, [[63, 6], [64, 10], [65, 10], [999, 1]]), 'réglage inconnu');
+  await karma.vider();
+  verifier((await lireParam(m, 2, 8)) === avant[8] && (await lireParam(m, 2, 4)) === avant[4], 'après un refus, Trim et Release sont revenus');
+  // le Trim tourné pendant l'envoi garde sa nouvelle valeur
+  {
+    const envoi = karma.reglerSon(2, [[63, 7], [64, 11], [65, 12], [66, 13]]);
+    await attendre(5);
+    const geste = karma.regler(2, 8, avant[8] + 6);
+    await Promise.all([envoi, geste]);
+    await karma.vider();
+    verifier((await lireParam(m, 2, 8)) === avant[8] + 6 && karma.etat.pistes[2].params[8] === avant[8] + 6, 'Trim tourné pendant l’envoi : gardé');
+    await karma.regler(2, 8, avant[8]);
+  }
+  // débranché en plein envoi : la machine garde le creux, l'appli remet les bonnes valeurs en revenant
+  {
+    m.pont.simuler.couperDans(4);
+    await refuse(() => karma.reglerSon(2, [[63, 3], [64, 21], [65, 22], [66, 23]]), 'coupé pendant un son');
+    await attendre(60);
+    const de = m.journal.length;
+    m.pont.simuler.brancher(true);
+    await karma.connecter();
+    await karma.vider();
+    const remis = envoyes(de);
+    verifier(remis.some(([id, v]) => id === 8 && v === avant[8]), `débranché pendant l’envoi : remis au retour (${JSON.stringify(remis)})`);
+    verifier((await lireParam(m, 2, 8)) === avant[8] && (await lireParam(m, 2, 4)) === avant[4], 'rebranché : Trim et Release sont les bons');
+  }
+  fin();
+}
 
 /* ---- 10. son seul, affichage, commandes ---- */
 titre('Son seul et affichage');

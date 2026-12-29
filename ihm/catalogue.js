@@ -2151,7 +2151,7 @@ export const MODULES = {
   "titre": "Random",
   "quoi": "Fabrique un son au hasard pour cette piste, avec le moteur choisi. L’appli le joue d’abord sans que tu l’entendes, et ne garde qu’un son juste, assez fort et sans saturation.",
   "essayer": "Lance la séquence, puis clique plusieurs fois. ⌘Z remet le son d’avant.",
-  "attention": "Seul le son change : ni le volume, ni les effets, ni la gamme, ni la séquence."
+  "attention": "Le son change, avec sa voix (Poly, Mono, Legato, Unisson, glide) : ni le volume, ni les effets, ni la gamme, ni la séquence. Une piste qui joue des accords reste en Poly."
  },
  "random-batterie": {
   "titre": "Random",

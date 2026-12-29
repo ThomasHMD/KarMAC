@@ -199,18 +199,21 @@ export function monter(racine, ctx) {
     return t;
   });
   clavier.append(...liste);
+  const pistesAppui = new Map();
   const enfoncer = (id, k) => {
     touches.set(id, k);
+    pistesAppui.set(id, ctx.choix.piste);              // relâchée là où elle a sonné, même si la piste a changé
     majTouches();
     // Sans bouton maintenu, la touche sonne aussi sur la vraie machine ; avec, elle ne sert qu'au calque.
-    if (!masque()) notes.jouer(53 + k, 100);
+    if (!masque()) notes.jouer(53 + k, 100, pistesAppui.get(id));
   };
   const relacher = (id) => {
     if (!touches.has(id)) return;
     const k = touches.get(id);
     touches.delete(id);
     majTouches();
-    notes.lacher(53 + k);
+    notes.lacher(53 + k, pistesAppui.get(id));
+    pistesAppui.delete(id);
   };
   m.ecouter(clavier, 'pointerdown', (e) => {
     const t = e.target.closest('.mc-touche');
@@ -234,6 +237,8 @@ export function monter(racine, ctx) {
     }
   });
   m.ecouter(clavier, 'keyup', (e) => { const t = e.target.closest('.mc-touche'); if (t) relacher(`k${t.dataset.k}`); });
+  // Relâchée pendant que ⌘ est tenu, une touche n'a pas de keyup sur macOS : au relâchement de ⌘, celles du clavier du Mac sont lâchées.
+  m.ecouter(window, 'keyup', (e) => { if (e.key === 'Meta') [...touches.keys()].filter((id) => typeof id === 'string').forEach(relacher); });
 
   /* ---- lumières ---- */
   // La touche pressée (pleine, ou hachurée si le FM-1 ne permet pas de trancher) et la note qui sonne (cerclée) ne

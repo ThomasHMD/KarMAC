@@ -92,6 +92,7 @@ No synth needed. With Node.js:
 
 ```
 node essais/tout.mjs
+node essais/gestes.mjs
 node essais/calage.mjs
 ```
 

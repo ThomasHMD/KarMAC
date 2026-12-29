@@ -5,6 +5,7 @@ import { image } from '../image.js';
 import { VOIES_BATTERIE, PISTE_BATTERIE } from '../karma.js';
 import { poserTexte } from '../texte.js';
 import { elt } from './reglage.js';
+import { canalPiste, notesDe } from './jeu-commun.js';
 import { court, lier, siCoupe } from './bulle.js';
 
 // `nom` : le nom accessible ; `bulle` : seulement si elle dit ce que le bouton ne montre pas.
@@ -165,15 +166,15 @@ export function monter(racine, ctx) {
   maj();
 
   // Témoin de notes : le jumeau joue la même séquence que la machine ; clavier et FM-1 vont à la piste choisie.
-  let tenues = 0;
+  // Une note est à la piste choisie au moment de l'appui, et s'y relâche ; le débranchement les lâche toutes (notesDe).
+  const tenues = new Set();
   let jumeauJoue = false;
-  const allumer = () => temoin.classList.toggle('on', tenues > 0 || jumeauJoue);
-  const finMidi = ctx.pont.sur('midi', ({ octets: [st, , vel] }) => {
-    const type = st & 0xf0;
-    const concerne = batterie ? (st & 0x0f) === (Math.max(1, karma.etat.globaux[24] ?? 10) - 1) : choix.piste === i;
-    if (!concerne) return;
-    if (type === 0x90 && vel) tenues++;
-    else if (type === 0x80 || type === 0x90) tenues = Math.max(0, tenues - 1);
+  const allumer = () => temoin.classList.toggle('on', tenues.size > 0 || jumeauJoue);
+  const finNotes = notesDe(ctx).sur(({ type, source, note, canal }) => {
+    const cle = `${source}:${canal}:${note}`;
+    if (type === 'off') tenues.delete(cle);
+    // jouée d'ici, elle nomme sa piste par son canal : un pad n'allume pas le synthé choisi
+    else if (source === 'ecran' ? canal === canalPiste(ctx, i) : batterie ? canal === Math.max(1, karma.etat.globaux[24] ?? 10) - 1 : choix.piste === i) tenues.add(cle);
     allumer();
   });
   const finEtat = ctx.jumeau?.sur('etat', (e) => {
@@ -181,5 +182,5 @@ export function monter(racine, ctx) {
     if (joue !== jumeauJoue) { jumeauJoue = joue; allumer(); }
   });
 
-  return { detruire() { fin(); finMidi(); finEtat?.(); racine.replaceChildren(); } };
+  return { detruire() { fin(); finNotes(); finEtat?.(); racine.replaceChildren(); } };
 }

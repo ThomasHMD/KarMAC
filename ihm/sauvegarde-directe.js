@@ -218,8 +218,13 @@ export class SauvegardeDirecte {
     const titre = /« (.*) » \(/.exec(this.#temoin()?.texte ?? '')?.[1];
     const parNom = new Map(fichiers.map((f) => [f.nom, f]));
     const nom = (n) => (n === 1 ? base : `${base} ${n}`);
-    let debut = 1;                                           // le dernier fichier de l'heure, ou le suivant
-    while (parNom.has(`${nom(debut + 1)}.json`)) debut++;
+    // Le plus grand numéro de l'heure, pas le premier trou : un fichier renommé laisse un trou, et repartir d'avant
+    // réécrirait une copie d'un autre projet.
+    let debut = 1;
+    for (const k of parNom.keys()) {
+      const n = k.startsWith(`${base} `) && /^ (\d+)\.json$/.exec(k.slice(base.length))?.[1];
+      if (n) debut = Math.max(debut, Number(n));
+    }
     if (neuf && parNom.has(`${nom(debut)}.json`)) debut++;
     for (let n = debut; ; n++) {
       const court = nom(n);

@@ -41,6 +41,7 @@ final class Capture {
 
     init(_ fm: Appareil, temp: URL, nom: String) throws {
         appareil = fm.id; entrees = fm.entrees; self.nom = nom
+        Moteur.poser44100(fm.id)            // à 48 kHz, KARMA troue le son ; sans effet s'il y est déjà
         taux = Int(lire(fm.id, kAudioDevicePropertyNominalSampleRate, Float64(0)).rounded())
         guard taux > 0 else { throw PanneWav(message: "Le Mac n’arrive pas à écouter le FM-1.") }
         brut = try Brut(temp.appendingPathComponent(nom), canaux: Wav.gardes(fm.entrees), capacite: taux * 10)
@@ -58,12 +59,14 @@ final class Capture {
         let ns = Double(AudioConvertHostTimeToNanos(h)) - Double(AudioConvertHostTimeToNanos(heure))
         return max(0, Int((ns * Double(taux) / 1e9).rounded()))
     }
-    /// L'appareil est toujours là, à la même cadence, avec les mêmes canaux.
+    /// L'appareil est toujours là, avec les mêmes canaux.
     var intact: Bool {
         lire(appareil, kAudioDevicePropertyDeviceIsAlive, UInt32(0)) != 0
-            && Int(lire(appareil, kAudioDevicePropertyNominalSampleRate, Float64(0)).rounded()) == taux
             && canaux(appareil, kAudioDevicePropertyScopeInput) == entrees
     }
+
+    /// À la même cadence.
+    var aCadence: Bool { Int(lire(appareil, kAudioDevicePropertyNominalSampleRate, Float64(0)).rounded()) == taux }
 
     /// Arrête l'écoute puis finit le brut.
     func arreter() {
@@ -83,7 +86,7 @@ final class Enregistreur {
         : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music/FM-1/Enregistrements")
     private(set) var capture: Capture?
     private var temp: URL?, prise: Prise?
-    private var clock = Date(), dernieresTrames = 0, avance = Date(), disqueVu = Date.distantPast
+    private var clock = Date(), dernieresTrames = 0, avance = Date(), cadenceVue = Date(), disqueVu = Date.distantPast
     private(set) var ecritures = 0                     // fabrications en cours
     private(set) var numero = 0, dernier: [String: Any]?
     private(set) var coupure: String?                  // ce qui a coupé un « piste par piste » (débranché, fermeture…)
@@ -106,7 +109,7 @@ final class Enregistreur {
     }
     private func ecouter(_ fm: Appareil, _ nom: String) throws {
         capture = try Capture(fm, temp: temp!, nom: nom)
-        dernieresTrames = 0; avance = Date()
+        dernieresTrames = 0; avance = Date(); cadenceVue = Date()
     }
     /// Arrête tout et efface le dossier de travail.
     private func jeter() {
@@ -136,6 +139,8 @@ final class Enregistreur {
     func serie() throws {
         guard !occupe else { throw PanneWav(message: "Un enregistrement est déjà en cours.") }
         try neuf(dossier: true)
+        do { try Wav.noter(prise!, temp!) }            // dès le départ : appli tuée, la reprise sait quoi faire du brut
+        catch { jeter(); throw error }
         mode = .serie
         changement()
     }
@@ -143,6 +148,11 @@ final class Enregistreur {
         guard mode == .serie, capture == nil, coupure == nil else { throw PanneWav(message: coupure ?? "Enregistrement annulé.") }
         guard fm.entrees < 6 else { throw PanneWav(message: "Le FM-1 est passé sur STEMS.") }
         try ecouter(fm, "passe-\(prise!.voies.count + 1).brut")
+        // Un seul taux pour tous les fichiers de la prise : à une autre cadence, un passage sortirait faux.
+        if let c = capture, !prise!.voies.isEmpty, c.taux != prise!.taux {
+            c.arreter(); capture = nil
+            throw PanneWav(message: "Le FM-1 a changé de cadence en route (\(c.taux) Hz au lieu de \(prise!.taux) Hz).")
+        }
         prise!.taux = capture!.taux
     }
     /// La passe est entière : elle sera un fichier, coupé à l'heure du départ envoyé à la machine.
@@ -220,7 +230,9 @@ final class Enregistreur {
         guard let c = capture else { return }
         if c.brut.trames != dernieresTrames { dernieresTrames = c.brut.trames; avance = Date() }
         var cause: String?
-        if !c.intact { cause = "Le FM-1 a été débranché ou son réglage son a changé." }
+        // Le relais qui repart passe un instant par 48 kHz avant de reposer 44,1 : seul un changement qui dure coupe.
+        if c.aCadence { cadenceVue = Date() }
+        if !c.intact || Date().timeIntervalSince(cadenceVue) > 2 { cause = "Le FM-1 a été débranché ou son réglage son a changé." }
         else if Date().timeIntervalSince(avance) > 2 { cause = "Le FM-1 ne répond plus." }
         else if c.brut.panne { cause = "Le disque est plein." }
         else if c.secondes >= limite { cause = "Arrêté au bout d’une heure, la limite." }

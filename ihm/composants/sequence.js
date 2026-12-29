@@ -285,6 +285,13 @@ export function monter(racine, ctx, { direct = false, piste: pisteFixe } = {}) {
 
   /* ---- écrire ---- */
   const ecrire = (i, champs) => { reprendre(ctx, piste); return karma.reglerPas(piste, i, champs).catch(dire(ctx)); };
+  // Des pas entiers (Map rang -> contenu). Une piste a 24 verrous : tous les retraits partent d'abord, sinon la machine
+  // refuse ceux des pas d'arrivée.
+  const ecrireTous = (pas) => {
+    const retraits = [...pas].map(([k, voulu]) => ecrire(k, { ...voulu, verrous: Object.fromEntries(Object.keys(lePas(k).verrous).filter((id) => !(id in voulu.verrous)).map((id) => [id, null])) }));
+    const ajouts = [...pas].filter(([, voulu]) => Object.keys(voulu.verrous).length).map(([k, voulu]) => ecrire(k, { verrous: voulu.verrous }));
+    return Promise.all([...retraits, ...ajouts]);
+  };
 
   const derniere = (i) => {
     for (let k = i - 1; k >= 0; k--) if (lePas(k)?.notes.length) return lePas(k).notes[0];
@@ -379,7 +386,7 @@ export function monter(racine, ctx, { direct = false, piste: pisteFixe } = {}) {
     });
     for (let k = vers + n; k < longueur() && !apres.has(k) && lePas(k).temps === 'liaison'; k++) apres.set(k, { ...contenu(lePas(k)), ...VIDE });
     const t = transaction(ctx, `Déplacer (pas ${debut + 1} vers ${vers + 1})`, piste, [...apres.keys()]);
-    t.finir(Promise.all([...apres].map(([k, voulu]) => ecrire(k, { ...voulu, verrous: { ...Object.fromEntries(Object.keys(lePas(k).verrous).map((id) => [id, null])), ...voulu.verrous } }))));
+    t.finir(ecrireTous(apres));
     bientot();
     return vers;
   }
@@ -393,7 +400,7 @@ export function monter(racine, ctx, { direct = false, piste: pisteFixe } = {}) {
     const apres = new Map(Array.from({ length: n }, (_, k) => [vers + k, contenu(lePas(debut + k))]));
     for (let k = vers + n; k < longueur() && lePas(k).temps === 'liaison'; k++) apres.set(k, { ...contenu(lePas(k)), ...VIDE });
     const t = transaction(ctx, `Copier (pas ${debut + 1} vers ${vers + 1})`, piste, [...apres.keys()]);
-    t.finir(Promise.all([...apres].map(([k, voulu]) => ecrire(k, { ...voulu, verrous: { ...Object.fromEntries(Object.keys(lePas(k).verrous).map((id) => [id, null])), ...voulu.verrous } }))));
+    t.finir(ecrireTous(apres));
     bientot();
     return vers;
   }

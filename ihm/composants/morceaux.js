@@ -108,7 +108,13 @@ export function monter(racine, ctx) {
         let apres = null;
         const rejouer = (vers, garderIci) => sousVoile(attente, async () => {
           const la = await ou.lire();
-          if (!await ou.ecrire(vers(), la)) dire('Le FM-1 n’a pas tout repris à l’identique. Écoute avant de continuer.', 'erreur');
+          let pris;
+          try { pris = await ou.ecrire(vers(), la); } catch (erreur) {
+            // PLAY sur la machine en plein ⌘Z : des réglages sont déjà changés, on revient à l'état d'avant ce geste
+            if (erreur.code === 'lecture-en-cours' && erreur.entame) { await ctx.lecture.arreter(); await ou.ecrire(la, await ou.lire()); }
+            throw erreur;
+          }
+          if (!pris) dire('Le FM-1 n’a pas tout repris à l’identique. Écoute avant de continuer.', 'erreur');
           garderIci(la);
         });
         histoire.ajouter({
@@ -122,10 +128,11 @@ export function monter(racine, ctx) {
       } catch (erreur) {
         console.info('morceaux', erreur);
         if (coupee(erreur) || !karma.etat.connecte) dire(`Le FM-1 a été débranché. ${rate} Rebranche-le et recommence.`, 'erreur');
-        else if (!commence || erreur.code === 'lecture-en-cours') dire(`${rate} ${erreur.message}`, 'erreur');
+        else if (!commence || (erreur.code === 'lecture-en-cours' && !erreur.entame)) dire(`${rate} ${erreur.message}`, 'erreur');
         else {
           // écriture refusée en route : on remet ce qui y était
           try {
+            if (erreur.code === 'lecture-en-cours') await ctx.lecture.arreter();
             await ou.ecrire(avant, await ou.lire());
             dire(`${rate} ${erreur.message} L’état d’avant est remis.`, 'erreur');
           } catch { dire(`${rate} ${erreur.message} L’état d’avant est dans Sauvegardes : « ${titreAvant} ».`, 'erreur'); }

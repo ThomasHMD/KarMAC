@@ -3,7 +3,7 @@
 const envoyer = (message) => window.webkit.messageHandlers.fm1.postMessage(message);
 
 export async function creerPont() {
-  const abonnes = { push: new Set(), midi: new Set(), etat: new Set(), horloge: new Set(), menu: new Set() };
+  const abonnes = { push: new Set(), midi: new Set(), etat: new Set(), horloge: new Set(), son: new Set(), menu: new Set() };
   let dernierEtat;
   let derniereHorloge;
 

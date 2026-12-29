@@ -11,6 +11,7 @@ import { monter as barre } from './composants/barre.js';
 import { monter as cartePiste } from './composants/carte-piste.js';
 import { monter as panneau } from './composants/panneau-piste.js';
 import { monter as globaux } from './composants/globaux.js';
+import { creerPilote } from './pilote.js';
 import { installer as bulles } from './composants/bulle.js';
 
 const $ = (s) => document.querySelector(s);
@@ -54,15 +55,18 @@ if (pont.jumeau && parametres.get('sauvegarde')) {
 const karma = new Karma(pont);
 let jumeau = null;
 let miroir = null;
+let retardDe = null;
 try {
-  const [{ creer }, { Miroir }] = await Promise.all([import('./jumeau/jumeau.js'), import('./jumeau/miroir.js')]);
+  const [{ creer }, { Miroir, retardDe: retard }] = await Promise.all([import('./jumeau/jumeau.js'), import('./jumeau/miroir.js')]);
   jumeau = await creer();
   miroir = new Miroir(karma, jumeau);
+  retardDe = retard;
 } catch (erreur) {
   console.warn('écran simulé indisponible', erreur);
 }
 
 const ctx = creerContexte({ pont, karma, jumeau, miroir });
+const piloter = creerPilote(ctx);
 ctx.tableau = creerTableau(ctx);
 ctx.composants = { slicer: (await charger('slicer')) ?? absent('Slicer') };
 
@@ -210,7 +214,7 @@ const etat = (nom) => {
 let present = false;
 
 async function lancerMiroir() {
-  if (miroir && !miroirLance) { miroirLance = true; await miroir.demarrer(); await miroir.accorder(); pont.sur('horloge', (e) => miroir.horloge(e)); }
+  if (miroir && !miroirLance) { miroirLance = true; await miroir.demarrer(); await miroir.accorder(); pont.sur('horloge', (e) => miroir.horloge(e)); pont.sur('son', (e) => miroir.son(e)); }
 }
 
 function connecter() {
@@ -251,6 +255,7 @@ function connecter() {
 }
 
 pont.sur('etat', (e) => {
+  if (miroir) miroir.retardSon = retardDe(e.relais);
   present = Boolean(e.connecte);
   if (!present) {
     etat('hors-ligne');
@@ -261,4 +266,4 @@ pont.sur('etat', (e) => {
 // Après une reconnexion faite par KARMA lui-même.
 karma.sur('change', ({ portee, valeur }) => { if (portee === 'connexion' && valeur) { etat('pret'); ctx.modifie.reprendre(); lancerMiroir(); } });
 
-window.fm1 = { ctx };                                  // pour les essais et le débogage
+window.fm1 = { ctx, piloter };                         // pour les essais, le débogage et la télécommande (pilote.js)

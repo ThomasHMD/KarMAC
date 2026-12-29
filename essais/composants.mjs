@@ -225,6 +225,52 @@ try {
   await calme();
   await mene('au milieu d’une note longue : son début reste, la fin se tait', tirerNote(5, 2), '48 ~ 50');
 
+  /* les 24 verrous d'une piste tous pris : la note garde le sien en changeant de pas */
+  await poserBoucle(scene);
+  await page.eval(async () => {
+    const k = window.fm1.ctx.karma;
+    await k.reglerPas(0, 4, { verrous: { 1: 33 } });
+    for (let n = 0; n < 23; n++) await k.reglerPas(0, 20 + n, { verrous: { 1: 10 } });
+    await k.vider();
+  });
+  await calme(200);
+  const verrous = () => page.eval(async () => { await window.fm1.ctx.karma.vider(); await window.fm1.ctx.karma.relire(); return [4, 6].map((i) => window.fm1.ctx.karma.etat.pistes[0].pas[i].verrous[1] ?? null); });
+  verifier(egal(await verrous(), [33, null]), `24 verrous posés (${await verrous()})`);
+  await page.glisser(await centre(cse(4)), await centre(cse(6)));
+  await calme(300);
+  verifier(egal(await verrous(), [null, 33]), `24 verrous : le déplacement emporte le sien (${await verrous()})`);
+  await annuler();
+  await calme(300);
+  verifier(egal(await verrous(), [33, null]), `24 verrous : ⌘Z le ramène (${await verrous()})`);
+  await page.eval(() => window.fm1.ctx.histoire.refaire());
+  await calme(300);
+  verifier(egal(await verrous(), [null, 33]), `24 verrous : ⇧⌘Z le redéplace (${await verrous()})`);
+  await annuler();
+  // vers la gauche : le pas d'arrivée passe avant le pas libéré
+  await page.glisser(await centre(cse(4)), await centre(cse(2)));
+  await calme(300);
+  verifier(await page.eval(() => window.fm1.ctx.karma.etat.pistes[0].pas[2].verrous[1]) === 33, '24 verrous : déplacer vers la gauche');
+  await annuler();
+  await calme(300);
+  verifier(egal(await verrous(), [33, null]), `24 verrous : ⌘Z après un déplacement à gauche (${await verrous()})`);
+  // copie sur un pas dont le verrou, d'un autre réglage, doit d'abord laisser sa place
+  await page.eval(async () => { const k = window.fm1.ctx.karma; await k.reglerPas(0, 20, { verrous: { 1: null } }); await k.reglerPas(0, 5, { verrous: { 2: 12 } }); await k.vider(); });
+  await attendre(100);                                    // la file retient 30 ms une clé qui vient de partir
+  await page.eval((s) => document.querySelector(s).focus(), cse(4));
+  await page.frapper('d', { modifiers: 4 });
+  await calme(300);
+  const copies = () => page.eval(async () => { const k = window.fm1.ctx.karma; await k.vider(); await k.relire(); return [4, 5].map((i) => JSON.stringify(k.etat.pistes[0].pas[i].verrous)); });
+  verifier(egal(await copies(), ['{"1":33}', '{"1":33}']), `24 verrous : la copie garde le sien (${await copies()})`);
+  await annuler();
+  await calme(300);
+  verifier(egal(await copies(), ['{"1":33}', '{"2":12}']), `24 verrous : ⌘Z après la copie (${await copies()})`);
+  await page.eval(async () => { await window.fm1.ctx.karma.reglerPas(0, 5, { verrous: { 2: null } }); });
+  await page.eval(async () => {
+    const k = window.fm1.ctx.karma;
+    for (const i of [4, ...Array.from({ length: 23 }, (_, n) => 20 + n)]) await k.reglerPas(0, i, { verrous: { 1: null } });
+    await k.vider();
+  });
+
   /* le curseur du bord droit ne saute pas quand l’écran se redessine (lecture en cours) */
   await poserBoucle('. . . . 48');
   await calme();
@@ -662,12 +708,13 @@ try {
   verifier(/F3 \(FM-1, touche F3 ou F#3\)/.test(await dit()), `incertaine : les deux touches nommées (${await dit()})`);
   // en lecture avec MIDI Out = séquence comprise, on ne peut pas savoir : des contours
   const sortie = await page.eval(() => window.fm1.ctx.karma.etat.globaux[12]);
-  await page.eval(() => { window.fm1.ctx.karma.etat.globaux[12] = 1; window.fm1.ctx.karma.etat.transport.joue = true; });
+  // figé : la relecture régulière de l'état (STAT) remettrait « arrêté » entre deux lignes de l'essai
+  await page.eval(() => { const e = window.fm1.ctx.karma.etat; e.globaux[12] = 1; Object.defineProperty(e, 'transport', { get: () => ({ joue: true, bpm: 120 }), set() {}, configurable: true }); });
   await midi('fm1', [0x90, 60, 100]);
   await attendre(60);
   await voit({ sonne: [0, 7] }, 'en lecture, MIDI Out avec la séquence : contours seulement');
   verifier(!/touche/.test(await dit()), `en lecture : aucune touche nommée (${await dit()})`);
-  await page.eval((v) => { window.fm1.ctx.karma.etat.globaux[12] = v; window.fm1.ctx.karma.etat.transport.joue = false; }, sortie);
+  await page.eval((v) => { const e = window.fm1.ctx.karma.etat; e.globaux[12] = v; Object.defineProperty(e, 'transport', { value: { joue: false, bpm: 120 }, writable: true, configurable: true, enumerable: true }); }, sortie);
   for (const n of [53, 60]) await midi('fm1', [0x80, n, 0]);
   await reglerPiste(defaut);
   const k3 = await centre('.mc-touche[data-k="3"]');
@@ -711,6 +758,89 @@ try {
   await calme(500);
   verifier(!(await jouees()), 'rebranché : rien de bloqué');
 
+
+  titre('⌘ tenu, pistes et canaux');
+  const touche = (type, o) => page.eval((t, x) => { document.body.dispatchEvent(new KeyboardEvent(t, { bubbles: true, cancelable: true, ...x })); }, type, o);
+  await page.eval(() => document.activeElement?.blur?.());
+  await page.eval(() => { window.__envoyees.length = 0; });
+  await touche('keydown', { code: 'KeyX', key: 'x' });
+  await attendre(60);
+  await touche('keyup', { key: 'Meta', code: 'MetaLeft' });        // X relâchée sous ⌘ : macOS n’envoie pas son keyup
+  await attendre(60);
+  verifier(await solde() === 0, `au relâchement de ⌘, la note tenue au clavier du Mac est lâchée (${await solde()})`);
+  await touche('keydown', { code: 'KeyX', key: 'x' });
+  await attendre(60);
+  verifier(await solde() === 1, `et la touche rejoue (${await solde()})`);
+  await touche('keyup', { code: 'KeyX', key: 'x' });
+
+  await page.eval(() => document.querySelector('.mc-touche[data-k="7"]').focus());
+  await page.eval(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter' })));
+  await attendre(60);
+  verifier(await solde() === 1, `une touche du dessin joue (${await solde()})`);
+  await touche('keyup', { key: 'Meta', code: 'MetaLeft' });
+  await attendre(60);
+  verifier(await solde() === 0, `et se relâche avec ⌘ (${await solde()})`);
+  await page.eval(() => document.activeElement?.blur?.());
+
+  // Ce qui part vers la machine : [canal, note, vélocité]
+  await page.eval(() => {
+    window.__ecran = [];
+    window.__fin = window.fm1.ctx.pont.sur('midi', ({ source, octets: [s, n, v] }) => { if (source === 'ecran') window.__ecran.push([s & 15, n, (s & 240) === 0x90 ? v : 0]); });
+  });
+  const partis = async () => { await attendre(80); return page.eval(() => window.__ecran.splice(0)); };
+  const notes = (f) => page.eval(async (code) => { const n = (await import('./composants/jeu-commun.js')).notesDe(window.fm1.ctx); new Function('n', code)(n); }, f);
+  await notes('n.jouer(36, 100, 0); n.jouer(36, 110, 3)');
+  verifier(egal(await partis(), [[0, 36, 100], [9, 36, 110]]), 'une note tenue sur la piste 1 ne rend pas muet le même numéro à la batterie');
+  await notes('n.lacher(36, 3)');
+  verifier(egal(await partis(), [[9, 36, 0]]), 'relâcher la batterie ne coupe pas la note de la piste 1');
+  await notes('n.lacher(36, 0)');
+  verifier(egal(await partis(), [[0, 36, 0]]), 'puis la piste 1 relâche la sienne');
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(0));
+  await notes('n.jouer(38, 100, 3)');
+  const allumes = await page.eval(() => [0, 3].map((i) => document.querySelector(`.pistes [data-piste="${i}"] .temoin`).classList.contains('on')));
+  verifier(egal(allumes, [false, true]), `un pad allume le voyant de la batterie, pas celui de la piste choisie (${allumes})`);
+  await notes('n.lacher(38, 3)');
+  await partis();
+  await notes('n.jouer(60, 100, 0)');
+  await page.eval(async () => { await window.fm1.ctx.karma.reglerGlobal(33, 5); await window.fm1.ctx.karma.vider(); });
+  await partis();
+  await notes('n.lacher(60, 0)');
+  verifier(egal(await partis(), [[0, 60, 0]]), 'canal de la piste changé entre-temps : relâchée sur le canal de l’appui');
+  await page.eval(async () => { await window.fm1.ctx.karma.reglerGlobal(33, 1); await window.fm1.ctx.karma.vider(); });
+  // l’écran : touche tenue, piste changée avant le relâchement
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(0));
+  await calme(300);
+  await partis();
+  await page.souris('mousePressed', await centre('#clavier .cl-touche[data-n="67"]'));
+  await attendre(60);
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(1));
+  await calme(300);
+  await page.souris('mouseReleased', await centre('#clavier .cl-touche[data-n="67"]'));
+  const p = (await partis()).filter((x) => x[1] === 67);
+  verifier(p.length === 2 && p[0][0] === 0 && p[1][0] === 0 && p[1][2] === 0, `piste changée pendant l’appui : relâchée sur la piste de l’appui (${JSON.stringify(p)})`);
+  await page.eval(() => window.__fin());
+
+  // le voyant de notes de chaque carte
+  const voyants = () => page.eval(() => [...document.querySelectorAll('.temoin')].map((t) => t.classList.contains('on')));
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(0));
+  await calme(300);
+  await midi('clavier', [0x90, 62, 100]);
+  await attendre(80);
+  verifier(egal(await voyants(), [true, false, false, false]), `voyant : la piste choisie (${await voyants()})`);
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(1));
+  await calme(200);
+  await midi('clavier', [0x80, 62, 0]);
+  await attendre(80);
+  verifier(egal(await voyants(), [false, false, false, false]), `voyant : relâché sur la piste de l’appui (${await voyants()})`);
+  await midi('clavier', [0x90, 62, 100]);
+  await attendre(80);
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+  await attendre(150);
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+  await page.jusqua(() => window.fm1.ctx.karma.etat.pret, 20000);
+  await calme(500);
+  verifier(egal(await voyants(), [false, false, false, false]), `voyant : éteint par le débranchement (${await voyants()})`);
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(0));
   }
   if (partie === 'facade') {
   /* ---- Branchements : deux câbles ---- */
@@ -1039,7 +1169,7 @@ try {
   // Pendant l'écriture : fenêtre non fermable, appli « occupée », synchro reposée ensuite.
   await page.eval(() => {
     const { pont, karma, histoire } = window.fm1.ctx;
-    histoire.ajouter({ libelle: 'vieille', annuler() {}, refaire() {} });
+    histoire.ajouter({ libelle: 'vieille', annuler() { window.__vieille = true; }, refaire() {} });
     window.__appels = [];
     const appeler = pont.appeler.bind(pont);
     pont.appeler = (nom, args) => { if (nom === 'occupe' || nom.startsWith('tempo.')) window.__appels.push(`${nom}${args?.oui === undefined ? '' : `:${args.oui}:${args.ok ?? ''}`}`); return appeler(nom, args); };
@@ -1053,6 +1183,11 @@ try {
         window.__pendant = { closedby: d.getAttribute('closedby'), bouton: d.querySelector('.sv-fermer').disabled };
         d.querySelector('.sv-fermer').click();
         window.__pendant.ouverte = d.open;
+        // ⌘Z, le focus retombé sur la page (bouton désactivé)
+        const touche = (o) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...o }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+        window.__clavier = { z: touche({ key: 'z', code: 'KeyZ', metaKey: true }), tab: touche({ key: 'Tab', code: 'Tab' }) };
+        await new Promise((r) => setTimeout(r, 50));
+        window.__clavier.rejoue = Boolean(window.__vieille);
       } }, p);
     };
   });
@@ -1066,6 +1201,8 @@ try {
   verifier(await page.eval(() => [...document.querySelectorAll('.sv-section h3')].map((e) => e.textContent).join() === 'Versions,Automatiques' && document.querySelector('.sv-voir').textContent === 'Sauvegardes (1)'), 'liste rangée en « Versions » et « Automatiques », une seule version comptée');
   verifier(await page.eval(() => window.__options.branchement === false), 'branchement non repris sans la case');
   verifier(egal(await page.eval(() => window.__pendant), { closedby: 'none', bouton: true, ouverte: true }), 'pendant la restauration, fenêtre non fermable');
+  verifier(egal(await page.eval(() => window.__clavier), { z: true, tab: false, rejoue: false }), `pendant la restauration, ⌘Z ne passe pas, Tab oui : ${await page.eval(() => JSON.stringify(window.__clavier))}`);
+  verifier(await page.eval(() => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'x', code: 'KeyQ' }); window.__lu = false; const f = () => { window.__lu = true; }; addEventListener('keydown', f); document.body.dispatchEvent(e); removeEventListener('keydown', f); return window.__lu; }), 'après la restauration, le clavier revient');
   verifier(egal(await page.eval(() => window.__appels), ['occupe:true:', 'tempo.reposer', 'occupe:false:true']), `occupe puis tempo.reposer : ${await page.eval(() => window.__appels.join(' '))}`);
   verifier(await page.eval(() => !document.querySelector('.sv-fermer').disabled && document.querySelector('.sv-boite').getAttribute('closedby') === 'any'), 'fenêtre de nouveau fermable');
   await page.eval(() => window.fm1.ctx.histoire.annuler());
@@ -1093,6 +1230,23 @@ try {
   await page.clic('.sv-liste li[data-nom="abime.json"] .sv-restaurer');
   verifier(await page.eval(() => document.querySelector('.sv-liste li[data-nom="abime.json"] .sv-go').disabled), 'restauration impossible');
   verifier(await page.eval(() => window.__bkput) === 0, 'rien n’a été écrit');
+
+  // La machine ne reprend pas SYNC : la restauration est dite faite, puis l'erreur reste affichée.
+  await page.eval(() => {
+    const { pont } = window.fm1.ctx;
+    const avant = pont.appeler;
+    pont.appeler = (nom, args) => { if (nom !== 'tempo.reposer') return avant(nom, args); pont.appeler = avant; return Promise.reject(new Error('SYNC pas reposé')); };
+    window.__dits = [];
+    const { ctx } = window.fm1;
+    window.__direAvant = ctx.dire;
+    ctx.dire = (...x) => { window.__dits.push(x[0]); return window.__direAvant.apply(ctx, x); };
+  });
+  await page.clic(`${li} .sv-restaurer`);
+  await page.clic(`${li} .sv-go`);
+  await confirmer();
+  verifier(await page.jusqua(() => /SYNC pas reposé/.test(document.querySelector('.sv-etat').textContent), 60000).catch(() => false), 'SYNC pas reposé : l’erreur reste affichée');
+  verifier(await page.eval(() => window.__dits.some((x) => x.startsWith('Restauré')) && !document.querySelector('.sv-fermer').disabled), `et la restauration est dite faite (${await page.eval(() => window.__dits.join(' | '))})`);
+  await page.eval(() => { window.fm1.ctx.dire = window.__direAvant; });
 
   // Séquence en marche, puis débranchement pendant l'écriture : des messages utiles.
   await page.eval(() => window.fm1.ctx.pont.appeler('tempo.lecture', { joue: true }));

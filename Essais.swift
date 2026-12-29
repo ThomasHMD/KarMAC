@@ -290,10 +290,11 @@ func essaiSync() -> Int32 {
         tourner(0.2); m.brancher(clavier: nil, fmNom: f.nom)
         return m
     }
-    func faire(_ m: Midi, _ oui: Bool, reposer: Bool = false) {
-        var fini = false
-        m.suivre(oui, reposer: reposer) { DispatchQueue.main.async { fini = true } }
+    @discardableResult func faire(_ m: Midi, _ oui: Bool, reposer: Bool = false) -> Bool {
+        var fini = false, reussi = false
+        m.suivre(oui, reposer: reposer) { ok in DispatchQueue.main.async { reussi = ok; fini = true } }
         while !fini { tourner(0.05) }
+        return reussi
     }
     func voir(_ quoi: String, _ sync: Int, _ note: Int?, ecrits: Int? = nil) {
         total += 1
@@ -347,7 +348,21 @@ func essaiSync() -> Int32 {
     f.autrement = nil
     faire(m, true); f.oublier()
     f.autrement = { cmd, a in cmd == 3 ? [[3, a[0], a[1], 1, 64]] : nil }
-    faire(m, false); voir("retour non confirmé : origine gardée", 1, 0)
+    total += 1
+    if faire(m, false, reposer: true) { rates.append("retour non confirmé : annoncé réussi") }
+    total += 1
+    if f.ecrits().count != 4 { rates.append("retour non confirmé : \(f.ecrits().count) écritures au lieu de 4 essais") }
+    voir("retour non confirmé : origine gardée", 1, 0)
+    // Le premier essai échoue, le suivant passe : l'appelant reçoit la réussite.
+    var muette = true
+    f.autrement = { cmd, a in if muette && cmd == 3 { muette = false; return [[3, a[0], a[1], 1, 64]] }; return nil }
+    total += 1
+    if !faire(m, false, reposer: true) { rates.append("réussite au second essai : annoncée ratée") }
+    voir("réussite au second essai", 0, nil)
+    f.autrement = nil
+    faire(m, true); f.oublier()
+    f.autrement = { cmd, a in cmd == 3 ? [[3, a[0], a[1], 1, 64]] : nil }
+    faire(m, false); f.oublier()
     f.autrement = nil
     faire(m, false); voir("retour au passage suivant", 0, nil)
 

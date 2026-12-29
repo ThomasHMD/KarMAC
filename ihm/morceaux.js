@@ -139,12 +139,18 @@ export async function photographier(karma, { bpm = null } = {}) {
    `macBat` : Synchro cochée, le FM-1 recopie le tempo du Mac dans le projet dès qu'il est écrit ; il n'est pas comparé. */
 export async function remplacerTravail(karma, cible, la, { macBat = false, ...options } = {}) {
   await arretee(karma);
-  const pris = await ecrireGlobaux(karma, cible.globaux, la.globaux);
-  const [reglages] = await karma.lireObjets({ objets: [1] });
-  await karma.restaurer(sauvegarde(karma, [{ ...cible.objet, id: 0 }, reglages]), { objets: [0], ...options });
-  await karma.relireGlobaux();
-  const [relu] = await karma.lireObjets({ objets: [0] });
-  return pris && memeTravail(macBat ? avecTempo(relu, tempoDe(cible.objet)) : relu, cible.objet);
+  // `entame` : à partir d'ici des réglages peuvent avoir changé, un échec (PLAY sur la machine compris) se défait.
+  try {
+    const pris = await ecrireGlobaux(karma, cible.globaux, la.globaux);
+    const [reglages] = await karma.lireObjets({ objets: [1] });
+    await karma.restaurer(sauvegarde(karma, [{ ...cible.objet, id: 0 }, reglages]), { objets: [0], ...options });
+    await karma.relireGlobaux();
+    const [relu] = await karma.lireObjets({ objets: [0] });
+    return pris && memeTravail(macBat ? avecTempo(relu, tempoDe(cible.objet)) : relu, cible.objet);
+  } catch (erreur) {
+    erreur.entame = true;
+    throw erreur;
+  }
 }
 
 /* Écrit `objet` (un projet, ou un objet vide) dans la partie `n` (1 à 4) sans toucher au travail en cours : il est relu,

@@ -294,15 +294,18 @@ export function monter(racine, ctx) {
     });
   }
 
-  // Pendant l'écriture, la fenêtre ne se ferme pas.
+  // Pendant l'écriture, la fenêtre ne se ferme pas et le clavier se tait : ⌘Z réécrirait un ancien réglage dans le
+  // projet en cours de remise. Pris sur la fenêtre et en capture : le focus peut être retombé sur la page.
+  const taireClavier = (e) => { e.stopPropagation(); if (e.key !== 'Tab') e.preventDefault(); };
+  m.ajouter(() => removeEventListener('keydown', taireClavier, true));
   function verrouiller(oui) {
     enRestauration = oui;
+    if (oui) addEventListener('keydown', taireClavier, true); else removeEventListener('keydown', taireClavier, true);
     boite.setAttribute('closedby', oui ? 'none' : 'any');
     fermer.disabled = oui;
     boite.classList.toggle('restauration', oui);
   }
   m.ecouter(boite, 'cancel', (e) => { if (enRestauration) e.preventDefault(); });
-  m.ecouter(boite, 'keydown', (e) => { if (enRestauration && e.key === 'Escape') e.preventDefault(); });
 
   async function restaurer(f, partie) {
     const s = contenus.get(f.nom);
@@ -354,7 +357,8 @@ export function monter(racine, ctx) {
           await karma.reglerGlobal(SYNC, origine);
           await karma.vider();
         }
-        if (reglages) await appeler('tempo.reposer');
+        // SYNC refusé : la restauration, elle, est faite ; le dire en dernier.
+        const refus = reglages ? await appeler('tempo.reposer').then(() => null, (e) => e) : null;
         const echantillons = r.ignores.length ? ` Non écrits : ${r.ignores.map(nommer).join(', ')}.` : '';
         ctx.dire(`Restauré : ${r.ecrits.map(nommer).join(', ')}.${echantillons}`, 'ok');
         ouvert = null;
@@ -362,6 +366,7 @@ export function monter(racine, ctx) {
         await lirePresent();
         dire(`Restauration terminée.${echantillons}`);
         dessiner();
+        if (refus) signaler(refus);
         return true;
       } finally {
         // Même après un échec : la machine a pu changer, les anciennes annulations ne valent plus.

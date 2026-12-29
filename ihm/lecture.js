@@ -81,8 +81,13 @@ export function creerLecture({ karma, pont, dire }) {
     // Pour ce qui ne se fait qu'à l'arrêt : arrête, attend que la machine le dise, rend false si elle joue encore.
     async arreter() {
       try {
+        if (!this.joue) {
+          if (!await karma.enLecture()) return true;
+          // PLAY pressé à l'instant sur la machine : l'écran ne l'a pas encore lu, et sans le lire aucun STOP ne partirait
+          const vu = performance.now() + DELAI;
+          while (karma.etat.connecte && !this.joue && !demande && performance.now() < vu) await dodo(60);
+        }
         if (this.joue) await this.basculer();
-        else if (!await karma.enLecture()) return true;
         const fin = performance.now() + (RENVOIS + 2) * DELAI;
         while (karma.etat.connecte && !this.joue && performance.now() < fin) {
           if (!karma.etat.transport.joue && !await karma.enLecture()) {

@@ -119,9 +119,9 @@ export function monter(racine, ctx) {
     const { note } = VOIES_BATTERIE[v];
     // une rafale : la note précédente est relâchée d'abord, sinon la frappe suivante serait ignorée
     clearTimeout(lacher.get(v));
-    notes.lacher(note);
+    notes.lacher(note, BATT);
     notes.jouer(note, velocite, BATT);
-    lacher.set(v, setTimeout(() => notes.lacher(note), 120));
+    lacher.set(v, setTimeout(() => notes.lacher(note, BATT), 120));
     allumer(v);
     enregistrerFrappe(v, velocite, heureMs);
   }
@@ -153,7 +153,9 @@ export function monter(racine, ctx) {
   const saisie = (t) => t.closest?.('input:not([type="checkbox"]):not([type="range"]), textarea, select, [contenteditable], dialog[open]');
   const tenues = new Set();
   const clavierDuMac = (e) => {
-    if (e.type === 'keyup') tenues.delete(e.code);        // même relâchée avec ⌘ : sinon le pad resterait muet
+    // Relâchée pendant que ⌘ est tenu, une touche n'a pas de keyup sur macOS : au relâchement de ⌘, tout est oublié,
+    // sinon le pad resterait muet.
+    if (e.type === 'keyup') { if (e.key === 'Meta') tenues.clear(); else tenues.delete(e.code); }
     if (e.metaKey || e.ctrlKey || e.altKey || saisie(e.target)) return;
     if (document.querySelector('dialog[open]')) return;
     const rang = TOUCHES.indexOf(e.code);
@@ -215,7 +217,7 @@ export function monter(racine, ctx) {
   function tetes() {
     const ms = Date.now();
     if (!horloge?.joue || perdu || !vivante(ms) || !pret(ctx)) return null;
-    const p = impulsionA(horloge, ms);
+    const p = impulsionA(horloge, ms - (ctx.miroir?.decalage ?? 0));
     return [0, 1, 2, 3].map((t) => {
       if (sens[t].dir !== 0) return jumeauPas[t];
       const g = grilleDe(t);
@@ -583,7 +585,7 @@ export function monter(racine, ctx) {
       boucle = false;
       lacher.forEach(clearTimeout);
       eteindre.forEach(clearTimeout);
-      for (const v of VOIES_BATTERIE) notes.lacher(v.note);
+      for (const v of VOIES_BATTERIE) notes.lacher(v.note, BATT);
       m.finir();
       composants.forEach((c) => c.detruire());
       el.remove();

@@ -267,6 +267,32 @@ export async function essayer({ page, titre, verifier, attendre, egal, calme, fi
   verifier(duMorceau(await vues()) === duMorceau(vuesSales), '⌘Z : générateurs et sens de lecture aussi');
   await defaire(true);
   verifier((await objets())[0] === propre[0] && duMorceau(await vues()) === duMorceau(vuesPropres), '⇧⌘Z : la page blanche revient');
+  // PLAY pressé sur la machine après la première écriture : remise en état, au chargement comme au ⌘Z
+  const playPendant = () => page.eval(() => {
+    const { karma, pont } = window.fm1.ctx;
+    const brut = karma.restaurer;
+    karma.restaurer = async (s, o, p) => { karma.restaurer = brut; await pont.jumeau.lecture(true); return karma.restaurer(s, o, p); };
+  });
+  const arrete = () => page.eval(async () => !await window.fm1.ctx.karma.enLecture());
+  await playPendant();
+  await oublierMessages();
+  await defaire();
+  verifier(await arrete() && (await objets())[0] === propre[0] && duMorceau(await vues()) === duMorceau(vuesPropres), `⌘Z et PLAY en route : lecture arrêtée, rien à moitié défait (${await message()})`);
+  await defaire();
+  verifier(egal(await objets(), sale), 'et le ⌘Z suivant défait bien la page blanche');
+  await playPendant();
+  await oublierMessages();
+  await page.clic('.mx-vider');
+  await question();
+  await repondre('oui');
+  await attendre(500);
+  await repos();
+  verifier(/L’état d’avant est remis/.test(await message()) && await arrete(), `PLAY en route : lecture arrêtée, dit (${await message()})`);
+  verifier(egal(await objets(), sale) && duMorceau(await vues()) === duMorceau(vuesSales), 'PLAY en route : générateurs et sens de lecture remis aussi');
+  await page.clic('.mx-vider');
+  await question();
+  await repondre('oui');
+  await repos();
   // des générateurs tournaient : rien ne doit jouer
   await defaire();
   await page.eval(async () => { const { karma } = window.fm1.ctx; for (const t of [0, 1, 2]) { await karma.choisirPiste(t); await new Promise((r) => setTimeout(r, 300)); await karma.reglerGlobal(83, 1); await karma.reglerGlobal(84, 127); await karma.vider(); await new Promise((r) => setTimeout(r, 300)); } await karma.reglerGlobal(91, 1); await karma.vider(); });

@@ -889,6 +889,9 @@ try {
     await page.eval(() => { window.__notes = []; const f = (type, o) => document.body.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, code: 'KeyZ', key: 'w', ...o })); f('keydown'); f('keyup', { metaKey: true }); f('keydown'); f('keyup'); });
     await attendre(200);
     verifier(egal(await page.eval(() => window.__notes), [36, 36]), `relâchée avec ⌘ : le pad rejoue ensuite (${await page.eval(() => window.__notes)})`);
+    await page.eval(() => { window.__notes = []; const f = (type, o) => document.body.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, code: 'KeyZ', key: 'w', ...o })); f('keydown'); f('keyup', { key: 'Meta', code: 'MetaLeft' }); f('keydown'); f('keyup'); });
+    await attendre(200);
+    verifier(egal(await page.eval(() => window.__notes), [36, 36]), `relâchée sous ⌘ (aucun keyup) : le pad rejoue après ⌘ (${await page.eval(() => window.__notes)})`);
     verifier(await page.eval(() => document.querySelector('.sr-pad[data-code="KeyZ"] kbd').textContent) === 'W', 'lettre apprise du clavier : W');
     await page.eval(() => window.fm1.ctx.pont.appeler('tempo.synchro', { synchro: true }));
     await calme();

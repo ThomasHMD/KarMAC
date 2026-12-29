@@ -10,9 +10,14 @@
 //   miroir.sur('refus', ({bouton}))             // 'PLAY' | 'REC' | 'SAVE' : pas transmis au dessin
 //   miroir.boutonsPermis(masque) -> masque
 //   miroir.horloge(e)  : l'événement `horloge` du pont (lecture lancée par l'appli)
+//   miroir.retardSon : ms ajoutées par le relais entre ce que la machine joue et ce qu'on entend (0 : pas de relais) ;
+//                      retardDe(etat.relais) -> la valeur à lui donner
+//   miroir.son(e)     : l'événement `son` du pont {quand} : un début de son après un silence. Après un PLAY appuyé sur
+//                      la machine, il donne le départ exact.
 //   miroir.cale  : true quand le départ de la lecture est connu (lancée par le Mac, ou vue partir sur la machine)
 import { CMD, restaurerObjets, lireObjets, v14, u35, lireV14, unpack7, decoderPas, decoderBatterie, TEMPS, effetGlobal, estTonalite, PISTE_BATTERIE } from '../karma.js';
 import { aSaPortee, groupeEffet } from '../effets.js';
+import { grille, instant } from '../composants/sequenceur-temps.js';
 import { photographier, differences, entreeDe, appliquer, aPlat, noterGeste, GLOBAUX_EXCLUS, GLOBAUX_DE_PISTE } from '../histoire.js';
 
 const OBJETS = [6, 7, 9, 10, 2, 3, 4, 5, 0, 1];   // sons, kits HEX, MIDI, projets, projet en cours, réglages
@@ -23,6 +28,32 @@ const REPOS_GESTE = 120;          // après le dernier geste, on suit
 const BOUTON_TENU = 1200;         // un bouton gardé enfoncé n'empêche pas de suivre
 const FIN_GESTE = 900;            // sans rien, le geste est fini : une seule entrée d'annulation
 const sorteDe = (cle) => cle.split(':')[0];
+
+export const RETARD_MACHINE = 8;  // ms de l'ordre de départ au son à l'entrée du Mac (mesuré : 7 à 10)
+export const RETARD_ECRAN = 20;   // ms : une image dessinée se voit environ 20 ms après son calcul
+// Par le Mac, le son arrive en retard de ce que le relais annonce ; au casque sur le FM-1, il ne passe pas par lui.
+export const retardDe = (relais) => (relais?.marche ? relais.retard ?? 0 : 0);
+
+// ms entre le départ et le premier pas qui sonne, toutes pistes confondues ; null : rien ne sonne.
+export function premierSon({ pistes, globaux }, bpm) {
+  const solo = pistes.some((p) => p.solo);
+  let premier = null;
+  for (const p of pistes) {
+    if (p.muet || (solo && !p.solo) || p.niveau === 0) continue;
+    const g = grille({
+      longueur: p.params[29] ?? 16, division: p.params[30] ?? 2, swing: p.params[31] ?? 0, swingGeneral: globaux[1] ?? 0,
+      decalages: p.pas.map((x) => x?.decalage ?? 0),
+    });
+    for (let k = 0; k < g.longueur; k++) {
+      const x = p.pas[k];
+      if (!x?.voies?.some((v) => v.actif) && !(x?.notes?.length && x.temps === 'note')) continue;
+      const ms = (instant(g, k) * 60000) / (bpm * 24);
+      if (premier === null || ms < premier) premier = ms;
+      break;
+    }
+  }
+  return premier;
+}
 
 export class Miroir {
   #karma;
@@ -43,12 +74,47 @@ export class Miroir {
   #mesure = null;                 // {trajet, ecart} : heure du Mac moins heure de la machine, prise au trajet le plus court
   #depart = null;                 // PLAY sur la machine : {ms (à son heure), noires, bpm}
   #aRelire = new Set();           // projets rangés pendant la lecture
+  #retardSon = 0;                 // ms ajoutées à l'heure de l'ancre : le dessin seul, rien d'autre ne s'y cale
+  #son = null;                    // le dernier début de son entendu par le relais (heure du Mac)
   joue = false;
   pas = null;
 
   constructor(karma, jumeau) {
     this.#karma = karma;
     this.#jumeau = jumeau;
+  }
+
+  // ms à ajouter à l'heure de la machine pour qu'un dessin fait maintenant se voie quand son pas s'entend.
+  get decalage() { return RETARD_MACHINE + this.#retardSon - RETARD_ECRAN; }
+  get retardSon() { return this.#retardSon; }
+  set retardSon(ms) {
+    const v = Number.isFinite(ms) ? ms : 0;
+    if (v === this.#retardSon) return;
+    this.#retardSon = v;
+    if (!v) this.#son = null;
+    if (this.#suit) this.#corriger();         // en pleine lecture : sans repartir du début
+  }
+
+  // Sans relais (retard nul), personne n'écoute le FM-1.
+  son({ quand }) {
+    if (!this.#retardSon) return;
+    this.#son = quand;
+    if (this.#suit === 'machine' && this.#caler()) this.#corriger();
+  }
+
+  // PLAY sur la machine : le milieu des deux STAT se trompe de plusieurs dizaines de ms, le premier son dit mieux.
+  // Accepté seulement si le départ qu'il désigne tient dans ces deux STAT, à 20 ms près.
+  #caler() {
+    const d = this.#depart;
+    if (!d?.fenetre || d.cale || d.noires || this.#son === null) return false;
+    const [arrete, joue] = d.fenetre;
+    if (this.#son < arrete - 20 || this.#son > joue + 400) return false;
+    const attente = premierSon(this.#karma.etat, d.bpm);
+    if (attente === null) return false;
+    const depart = this.#son - RETARD_MACHINE - attente;
+    if (depart < arrete - 20 || depart > joue + 20) return false;
+    this.#depart = { ...d, ms: depart - this.#mesure.ecart, cale: true };
+    return true;
   }
 
   get cale() { return this.#suit === 'mac' || Boolean(this.#suit && this.#depart.encadre); }
@@ -431,9 +497,10 @@ export class Miroir {
   // ne dit que « je joue » et l'heure qu'il est chez elle. Le départ est pris au milieu des deux STAT qui l'encadrent
   // (à 30 ms près : un STAT toutes les 60 ms ; plus serré, le FM-1 perd des réponses, 5 remises de projet sur 36 à 30 ms), puis compté à SON heure : le quartz des deux appareils peut différer, l'écart ne grandit pas.
   #ancre() {
-    if (this.#suit === 'mac') return { noires: this.#mac.compte / 24, quand: this.#mac.heure, bpm: this.#mac.bpm };
+    const retard = this.decalage;
+    if (this.#suit === 'mac') return { noires: this.#mac.compte / 24, quand: this.#mac.heure + retard, bpm: this.#mac.bpm };
     const { ms, noires, bpm } = this.#depart;
-    return { noires, quand: ms + this.#mesure.ecart, bpm };
+    return { noires, quand: ms + this.#mesure.ecart + retard, bpm };
   }
 
   #partir(suit) {
@@ -467,7 +534,7 @@ export class Miroir {
   // À chaque STAT : {joue, bpm, ms (heure de la machine), quand (heure du Mac, au milieu du trajet), trajet}.
   #statuer({ joue, bpm, ms, quand, trajet }) {
     const avant = this.#stat;
-    this.#stat = { joue, ms };
+    this.#stat = { joue, ms, quand };
     const redemarree = avant && ms < avant.ms;
     const vieux = this.#mesure && !redemarree ? this.#mesure.trajet + 0.2 : Infinity;    // le quartz dérive : une mesure s'use
     if (trajet <= vieux) this.#mesure = { trajet, ecart: quand - ms };
@@ -488,7 +555,8 @@ export class Miroir {
     }
     if (this.#mac?.joue && Date.now() - this.#mac.depuis < 1500) { this.#partir('mac'); return; }
     const encadre = avant && !avant.joue && !redemarree && ms - avant.ms < 600;
-    this.#depart = { ms: encadre ? (avant.ms + ms) / 2 : ms, noires: 0, bpm, encadre };
+    this.#depart = { ms: encadre ? (avant.ms + ms) / 2 : ms, noires: 0, bpm, encadre, fenetre: encadre ? [avant.quand, quand] : null };
+    this.#caler();                                  // le son a pu arriver avant ce STAT
     this.#partir('machine');
   }
 

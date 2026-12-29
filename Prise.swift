@@ -348,11 +348,14 @@ enum Wav {
     }
 
     /// Les prises restées là (appli tuée, Mac éteint, disque plein) sont finies. Celles d'un programme vivant, non.
+    /// Sans prise.json lisible ou sans aucune voie, rien à récupérer : à la Corbeille, où le brut reste repêchable.
     static func reprendre(_ dossier: URL) -> [Fabriquee] {
         let encours = dossier.appendingPathComponent(".en-cours")
         let la = (try? FileManager.default.contentsOfDirectory(at: encours, includingPropertiesForKeys: nil)) ?? []
         return la.compactMap { t in
             guard let pid = Int32(t.lastPathComponent.prefix { $0 != "-" }), pid != getpid(), kill(pid, 0) != 0 else { return nil }
+            let p = try? JSONDecoder().decode(Prise.self, from: Data(contentsOf: t.appendingPathComponent("prise.json")))
+            guard p?.voies.isEmpty == false else { try? FileManager.default.trashItem(at: t, resultingItemURL: nil); return nil }
             return (try? fabriquer(t, dans: dossier)) ?? nil
         }
     }

@@ -6,19 +6,22 @@
 //   pont.sysex(cmd, args, {delai, reprises}) -> Promise<Uint8Array>   octets après `cmd` ; rejet sans réponse.
 //       delai en ms (300 par défaut, 3000 au moins pour les écritures en flash, qui ne sont jamais reprises),
 //       reprises : 2 par défaut. `args` : octets de 0 à 127.
-//   pont.sur('push' | 'midi' | 'etat' | 'horloge' | 'menu', fn) -> fonction qui désabonne. 'etat' et 'horloge' rejouent le dernier
+//   pont.sur('push' | 'midi' | 'etat' | 'horloge' | 'son' | 'menu', fn) -> fonction qui désabonne. 'etat' et 'horloge' rejouent le dernier
 //   connu.
 //       horloge {joue, compte, heure, bpm}  lecture lancée par l'appli, Synchro cochée : à chaque temps, START, STOP
 //             (joue false) et changement de tempo. `compte` : impulsions 0xF8 (24 par temps) depuis START, 0 = premier
 //             temps ; `heure` : l'instant de cette impulsion en ms depuis 1970 (envoyée environ 40 ms d'avance) ;
 //             `bpm` : le tempo à partir de là. Une lecture lancée sur le FM-1 n'envoie rien (position inconnue).
+//       son {quand}                   relais en marche : un son commence après 150 ms de silence ; `quand` : son arrivée à
+//             l'entrée du Mac, en ms depuis 1970 (jamais émis par le jumeau)
 //       menu {action}                 menu Fichier : 'garder' | 'importer' | 'exporter' | 'son' | 'finder'
 //       push {cmd, octets}            octets après `cmd`, en Uint8Array
 //       midi {source, octets, heure}  source 'fm1' | 'clavier' | 'ecran' ; `heure` : arrivée du message en ms depuis
 //             1970, prise avant tout passage par la page (le séquenceur place les notes avec elle)
 //       etat {connecte,
 //             relais:{marche, message, sortie (uid, '' = celle du Mac), sortieMac (nom), sorties:[{uid, nom}],
-//                     volume (0..2), niveau (0..1, de -60 à 0 dB), micro:'ok'|'attente'|'refuse'},
+//                     volume (0..2), niveau (0..1, de -60 à 0 dB), micro:'ok'|'attente'|'refuse', sature: ''|'ecoute'|'fm1',
+//                     retard (ms du FM-1 à la sortie du Mac ; 0 : relais arrêté)},
 //             clavier:{choisi ('' = automatique, '-' = aucun), auto (nom|null), liste:[nom], branche:nom|null},
 //             tempo:{possible, synchro, bpm, joue (demandé par l'appli ; la machine peut s'être arrêtée depuis : voir
 //                    lecture.js), syncOrigine (SYNC d'avant, 0 INT, 1 USB, 2… ; null : non tenu)},
@@ -31,7 +34,8 @@
 //       micro.reglages | clavier.choisir {nom} | clavier.direct {oui} (relié aussi au FM-1 : notes non renvoyées ; retenu) | tempo.synchro {synchro} | tempo.bpm {bpm} | tempo.lecture {joue?}
 //       note {canal (0..15), note (0..127), velocite (0 = relâchée)}
 //       tempo.reposer                            après une restauration des réglages : repose la synchro (case
-//                                                cochée) ou rend l'origine (décochée) ; résout une fois fait
+//                                                cochée) ou rend l'origine (décochée) ; résout une fois fait, erreur si le
+//                                                FM-1 ne l'a pas pris après quatre essais
 //       occupe {oui: true, texte}                avant la première écriture en flash : l'appli retient sa fermeture
 //       occupe {oui: false, ok?}                 après, réussite ou non (`ok: false` si la restauration a échoué) ;
 //                                                sans cet appel l'appli reste « occupée » et le témoin reste posé

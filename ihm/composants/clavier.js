@@ -25,8 +25,8 @@ export function monter(racine, ctx) {
   let decalageFm1 = 0;                             // octaves, déduites des notes que la machine envoie
   let bornes = [48, 84];
   let sequence = [[], [], []];
-  const pointeurs = new Map();                     // pointerId -> note
-  const codes = new Map();                         // code de touche -> note
+  const pointeurs = new Map();                     // pointerId -> {n, piste} de l'appui, ou null (entre deux touches)
+  const codes = new Map();                         // code de touche -> {n, piste} de l'appui
 
   const joue = h('p', { class: 'cl-joue', 'aria-live': 'off' });
   const zoom = h('button', { type: 'button', class: 'btn mini', 'aria-pressed': 'false', onclick: () => { entier = !entier; zoom.setAttribute('aria-pressed', entier); forme = ''; bientot(); } }, 'Tout le clavier');
@@ -202,16 +202,21 @@ export function monter(racine, ctx) {
   const tenirPointeur = (id, t, y) => {
     const n = t ? Number(t.dataset.n) : null;
     const avant = pointeurs.get(id);
-    if (avant === n) return;
-    pointeurs.set(id, n);
-    if (avant !== null && avant !== undefined && ![...pointeurs.values()].includes(avant)) notes.lacher(avant);
-    if (n !== null) notes.jouer(n, velocite(t, y));
+    if (avant !== undefined && (avant?.n ?? null) === n) return;
+    const appui = n === null ? null : { n, piste: ctx.choix.piste };
+    pointeurs.set(id, appui);
+    if (avant) lacherSiLibre(pointeurs, avant);
+    if (appui) notes.jouer(n, velocite(t, y), appui.piste);
   };
+  // Relâchée sur la piste de l'appui, et seulement si aucun autre doigt (ou touche) ne la tient.
+  function lacherSiLibre(tenus, { n, piste }) {
+    if (![...tenus.values()].some((x) => x?.n === n && x.piste === piste)) notes.lacher(n, piste);
+  }
   const lacherPointeur = (e) => {
     if (!pointeurs.has(e.pointerId)) return;
-    const n = pointeurs.get(e.pointerId);
+    const appui = pointeurs.get(e.pointerId);
     pointeurs.delete(e.pointerId);
-    if (n !== null && ![...pointeurs.values()].includes(n)) notes.lacher(n);
+    if (appui) lacherSiLibre(pointeurs, appui);
   };
   m.ecouter(touches, 'pointerdown', (e) => {
     const t = e.target.closest('.cl-touche');
@@ -230,7 +235,7 @@ export function monter(racine, ctx) {
     const n = Number(t.dataset.n);
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
-      if (!e.repeat) { codes.set(e.code, n); notes.jouer(n, 100); }
+      if (!e.repeat) appuyer(e.code, n);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const v = touches.querySelector(`[data-n="${n + (e.key === 'ArrowLeft' ? -1 : 1)}"]`);
@@ -244,19 +249,23 @@ export function monter(racine, ctx) {
     if (k === undefined) return;
     e.preventDefault();
     if (e.repeat || codes.has(e.code)) return;
-    const n = 53 + 12 * octave + k;
-    codes.set(e.code, n);
-    notes.jouer(n, 100);
+    appuyer(e.code, 53 + 12 * octave + k);
   });
+  function appuyer(code, n) {
+    const piste = ctx.choix.piste;
+    codes.set(code, { n, piste });
+    notes.jouer(n, 100, piste);
+  }
   const lacherCode = (code) => {
-    const n = codes.get(code);
-    if (n === undefined) return;
+    const appui = codes.get(code);
+    if (!appui) return;
     codes.delete(code);
-    if (![...codes.values()].includes(n)) notes.lacher(n);
+    lacherSiLibre(codes, appui);
   };
   const lacherCodes = () => [...codes.keys()].forEach(lacherCode);
-  const lacherTout = () => { lacherCodes(); for (const [, n] of pointeurs) if (n !== null) notes.lacher(n); pointeurs.clear(); };
-  m.ecouter(window, 'keyup', (e) => lacherCode(e.code));
+  const lacherTout = () => { lacherCodes(); for (const x of pointeurs.values()) if (x) notes.lacher(x.n, x.piste); pointeurs.clear(); };
+  // macOS n'envoie pas le keyup d'une touche relâchée pendant que ⌘ est tenu : au relâchement de ⌘, tout est lâché.
+  m.ecouter(window, 'keyup', (e) => { if (e.key === 'Meta') lacherCodes(); else lacherCode(e.code); });
   m.ecouter(window, 'blur', lacherTout);
   m.ecouter(mac, 'change', () => lacherCodes());
   m.ajouter(ctx.pont.sur('etat', (e) => { if (!e.connecte) { codes.clear(); pointeurs.clear(); decalageFm1 = 0; bientot(); } }));

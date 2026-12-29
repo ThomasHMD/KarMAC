@@ -110,7 +110,7 @@ export function notesDe(ctx) {
   let n = partages.get(ctx);
   if (n) return n;
   const tenues = new Map();         // 'source:canal:note' -> {source, note, vel, canal}
-  const miennes = new Map();        // note -> canal des notes envoyées d'ici (à relâcher coûte que coûte)
+  const miennes = new Map();        // 'canal:note' -> {canal, note, piste} envoyées d'ici (à relâcher coûte que coûte)
   const abonnes = new Set();
   const emettre = (ev) => abonnes.forEach((f) => { try { f(ev); } catch (e) { console.error(e); } });
   const poser = (source, note, vel, canal) => {
@@ -122,25 +122,30 @@ export function notesDe(ctx) {
     } else if (tenues.delete(cle)) emettre({ type: 'off', source, note, canal });
   };
   const envoyer = (canal, note, velocite) => ctx.pont.appeler('note', { canal, note, velocite }).catch(dire(ctx));
+  const rendre = (cle) => {
+    const { canal, note } = miennes.get(cle);
+    miennes.delete(cle);
+    envoyer(canal, note, 0);
+    poser('ecran', note, 0, canal);
+  };
   n = {
     tenues,
     sur(f) { abonnes.add(f); return () => abonnes.delete(f); },
     jouer(note, velocite, piste = ctx.choix.piste) {
-      if (note < 0 || note > 127 || miennes.has(note) || !ctx.karma.etat.connecte) return;
+      if (note < 0 || note > 127 || !ctx.karma.etat.connecte) return;
       const canal = canalPiste(ctx, piste);
       if (canal === null) { ctx.dire(`Le canal MIDI de la piste ${piste + 1} est coupé : impossible de la jouer d’ici.`, 'erreur'); return; }
-      miennes.set(note, canal);
+      const cle = `${canal}:${note}`;
+      if (miennes.has(cle)) return;
+      miennes.set(cle, { canal, note, piste });
       poser('ecran', note, velocite, canal);
       envoyer(canal, note, velocite);
     },
-    lacher(note) {
-      const canal = miennes.get(note);
-      if (canal === undefined) return;
-      miennes.delete(note);
-      envoyer(canal, note, 0);
-      poser('ecran', note, 0, canal);
+    // `piste` : celle de l'appui. Le canal est celui noté à l'appui, même s'il a changé depuis.
+    lacher(note, piste = ctx.choix.piste) {
+      for (const [cle, x] of miennes) if (x.note === note && x.piste === piste) rendre(cle);
     },
-    lacherMiennes() { [...miennes.keys()].forEach((x) => this.lacher(x)); },
+    lacherMiennes() { [...miennes.keys()].forEach(rendre); },
     oublier() {
       miennes.clear();
       for (const t of [...tenues.values()]) poser(t.source, t.note, 0, t.canal);
@@ -224,7 +229,19 @@ export function transaction(ctx, libelle, piste, indices) {
         const [a, b, la, p] = [avant.get(i), apres.get(i), ctx.karma.etat.pistes[piste]?.pas[i], photo.get(i)];
         return p?.voies && la?.voies ? { ...p, voies: p.voies.map((v, k) => (egal(a.voies[k], b.voies[k]) ? la.voies[k] : v)) } : p;
       };
-      const remettre = (photo) => Promise.all(changes.flatMap((i) => appliquerPas(ctx, piste, i, voulu(photo, i))));
+      // Une piste a 24 verrous : les neufs partent après tous les retraits, sinon la machine les refuse.
+      const remettre = (photo) => {
+        const neufs = [];
+        const travaux = changes.flatMap((i) => {
+          const cible = voulu(photo, i);
+          const la = ctx.karma.etat.pistes[piste]?.pas[i]?.verrous ?? {};
+          const tous = Object.entries(cible?.verrous ?? {});
+          const ajouts = tous.filter(([id]) => !(id in la));
+          if (ajouts.length) neufs.push([i, Object.fromEntries(ajouts)]);
+          return appliquerPas(ctx, piste, i, cible && { ...cible, verrous: Object.fromEntries(tous.filter(([id]) => id in la)) });
+        });
+        return Promise.all([...travaux, ...neufs.map(([i, verrous]) => ctx.karma.reglerPas(piste, i, { verrous }, ANNULE))]);
+      };
       ctx.histoire.ajouter({ libelle, annuler: () => remettre(avant), refaire: () => remettre(apres) });
     },
   };

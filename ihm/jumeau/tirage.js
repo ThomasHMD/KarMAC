@@ -5,15 +5,18 @@
 //   2. le labo joue le résultat avec les notes et la durée de la piste, et le compare à ses parents : assez fort dès la
 //      note, juste comme eux, ni saturé ni strident, éteint après ;
 //   3. le Trim du son est calé pour que deux tirages aient le même volume.
+//   4. la voix (Poly, Mono, Legato, Unisson, glide) suit le son, comme dans les sons d'usine, dans ce que la piste permet.
 // Fonctions pures (pas de DOM), essayées en nombre par essais/hasard.mjs.
 
 const [ATK, DEC, SUS, REL, ENV_FORME, TRIM] = [1, 2, 3, 4, 7, 8];
 const [LFO_RATE, LFO_ONDE, LFO_FORME] = [9, 10, 15];
+const [VOIX, GLIDE, GLIDE_MODE, DETUNE] = [37, 38, 41, 44];
+const [POLY, MONO, LEGATO, UNISSON] = [0, 1, 2, 3];
 const E0 = 63;
 export const LFO = [9, 10, 11, 12, 13, 14, 15, 16, 60, 61, 62];
-// Tout ce qu'un tirage peut changer : le moteur, son enveloppe, son LFO, son Trim. Rien d'autre (ni volume, ni mix, ni
-// voix, ni arpège, ni gamme, ni séquence).
-export const REGLAGES_DU_SON = [ATK, DEC, SUS, REL, 5, 6, ENV_FORME, TRIM, ...LFO, 59, 63, 64, 65, 66, 67, 68, 69, 70];
+// Tout ce qu'un tirage peut changer : le moteur, son enveloppe, son LFO, son Trim, sa voix. Rien d'autre (ni volume, ni
+// mix, ni arpège, ni gamme, ni séquence).
+export const REGLAGES_DU_SON = [ATK, DEC, SUS, REL, 5, 6, ENV_FORME, TRIM, ...LFO, VOIX, GLIDE, GLIDE_MODE, DETUNE, 59, 63, 64, 65, 66, 67, 68, 69, 70];
 
 const NIVEAU = -15;            // dB, le volume médian des sons d'usine au labo
 const TRIM_MAX = 30;
@@ -21,28 +24,48 @@ const TRIM_MAX = 30;
 // `listes` : des choix, pas des quantités. `exclus` : bruits, percussions, voix parlée, accords tout faits (une séquence
 // par-dessus sonne faux) ; et FOLD de PLAITS (0) : revenir de FOLD au modèle Plaits d'avant plante KARMA (3.1.6 et 3.2,
 // voir compiler.sh), ce qu'un Random suivi de ⌘Z ferait. `serre` : trop lourds pour le FM-1 hors des réglages d'usine.
+// `unisson` : permis là où six voix empilées ne coûtent pas trop au FM-1. `cordes` : STRING et MODAL, que KARMA ne pince
+// pas sur une voix qui sonne encore (SPEC « Notes perdues ») : Poly et Release court. `uneVoix` : ses slides suffisent,
+// pas de glide en Legato.
 const MOTEURS = {
-  ACID: { listes: { 63: [0, 1] }, ecart: 16 },
-  JUNO: { listes: { 63: [0, 1, 2], 70: [0, 1, 2, 3] }, ecart: 14 },
+  ACID: { listes: { 63: [0, 1] }, ecart: 16, uneVoix: true },
+  JUNO: { listes: { 63: [0, 1, 2], 70: [0, 1, 2, 3] }, ecart: 14, unisson: true },
   ELEMENTS: { modele: true, ecart: 14, serre: [4] },
-  PLAITS: { modele: true, ecart: 14, exclus: [0, 4, 18, 19, 20, 21, 22, 23], sons: ['GLISS CLOUD', 'GRAIN RAIN'], libres: { 9: [64], 10: [64], 11: [64] } },
+  PLAITS: { modele: true, ecart: 14, cordes: [16, 17], exclus: [0, 4, 18, 19, 20, 21, 22, 23], sons: ['GLISS CLOUD', 'GRAIN RAIN'], libres: { 9: [64], 10: [64], 11: [64] } },
 };
 export const moteurConnu = (nom) => nom in MOTEURS;
 
 const entre = (v, a, b) => Math.max(a, Math.min(b, v));
 const moyenne = (l) => l.reduce((s, v) => s + v, 0) / l.length;
 
-export function tirer(labo, { piste, moteur, nom, presets, params, notes, duree, evite = [] }, alea = Math.random) {
+export function tirer(labo, { piste, moteur, nom, presets, params, notes, duree, accords = false, slides = false, evite = [] }, alea = Math.random) {
   const M = MOTEURS[nom];
   const hasard = (l) => l[Math.floor(alea() * l.length)];
   const gauss = (sigma) => sigma * Math.sqrt(-2 * Math.log(1 - alea())) * Math.cos(2 * Math.PI * alea());
   const usine = labo.sonsUsine(piste, moteur, presets.length, REGLAGES_DU_SON)
     .filter((p, n) => presets[n] !== '-' && !M.exclus?.includes(p[E0]) && !M.sons?.includes(presets[n]));
-  // La voix (mono, poly, glide) et la transposition de la piste : le tirage les entend, il ne les touche pas.
-  const fixe = Object.fromEntries([28, 37, 38, 41, 42, 43, 44].map((id) => [id, params[id]]));
+  // La transposition, la priorité et l'attribution des voix de la piste : le tirage les entend, il ne les touche pas.
+  const fixe = Object.fromEntries([28, 42, 43].map((id) => [id, params[id]]));
   const jouer = (p) => labo.ecouter(piste, moteur, { ...fixe, ...p }, { notes, duree, transpose: params[28] });
-  const modeles = M.modele ? [...new Set(usine.map((p) => p[E0]))] : [null];
+  const modeles = M.modele ? [...new Set(usine.map((p) => p[E0]))].filter((m) => !(slides && M.cordes?.includes(m))) : [null];
   const frais = modeles.filter((m) => !evite.includes(m));
+
+  // La voix part de celle du son d'usine. Des accords écrits (ou le mode Accord) : Poly, sinon des notes se perdent. Des
+  // slides : jamais Poly, qui ne les joue pas. Glide : court, une fois sur trois ; Mono glisse à chaque note.
+  function voixDe(parent, modele) {
+    const chances = accords || M.cordes?.includes(modele) ? { [POLY]: 1 } : parent[VOIX] === POLY
+      ? { [POLY]: slides ? 0 : 65, [LEGATO]: 15, [MONO]: 10, [UNISSON]: M.unisson ? 15 : 0 }
+      : { [LEGATO]: 50, [MONO]: 35, [UNISSON]: M.unisson ? 15 : 0 };
+    let reste = alea() * Object.values(chances).reduce((s, v) => s + v, 0);
+    const voix = Number(Object.keys(chances).find((v) => (reste -= chances[v]) < 0));
+    const glisse = voix === MONO || (voix !== POLY && !M.uneVoix);
+    return {
+      [VOIX]: voix,
+      [GLIDE]: glisse && alea() < 0.35 ? Math.round(8 + alea() * 20) : voix === POLY ? 0 : parent[GLIDE],
+      [GLIDE_MODE]: 0,
+      [DETUNE]: voix === UNISSON ? Math.round(16 + alea() * 40) : 40,
+    };
+  }
 
   function candidat() {
     const modele = hasard(frais.length ? frais : modeles);
@@ -78,14 +101,18 @@ export function tirer(labo, { piste, moteur, nom, presets, params, notes, duree,
       son[LFO_FORME] = Math.round((alea() < 0.5 ? -1 : 1) * (12 + alea() * 34));
     }
     son[TRIM] = a[TRIM];
+    Object.assign(son, voixDe(a, modele));
+    if (M.cordes?.includes(modele)) son[REL] = Math.min(son[REL], 20);
     return { son, parents: [a, b] };
   }
 
+  // L'Unisson bat : ses pics changent d'une note à l'autre, il vise 3 dB plus bas.
   const caler = (son) => {
+    const cible = son[VOIX] === UNISSON ? NIVEAU - 3 : NIVEAU;
     let ecoute = jouer(son);
     for (let k = 0; k < 2; k++) {
       const trop = Math.max(...ecoute.map((x) => x.sature));
-      const manque = NIVEAU - moyenne(ecoute.map((x) => x.niveau));
+      const manque = cible - moyenne(ecoute.map((x) => x.niveau));
       const v = Math.round(entre(son[TRIM] + (trop > 0.004 ? Math.min(manque * 2, -5) : manque * 2), -50, TRIM_MAX));
       if (Math.abs(v - son[TRIM]) < 2) break;
       son[TRIM] = v;
@@ -123,10 +150,22 @@ export function tirer(labo, { piste, moteur, nom, presets, params, notes, duree,
     let raison = defaut(son, ecoute, parents);
     // Un archet ou un rebond ne part jamais deux fois pareil : le son retenu est rejoué quatre fois.
     for (let k = 0; !raison && k < 4; k++) raison = defaut(son, jouer(son), parents);
+    if (!raison) {
+      jouer(son);
+      if (labo.perdues({ piste, note: notes[0], duree: Math.min(duree, 150) }) > 2) raison = 'notes perdues';
+    }
     if (!raison) return { son, modele: M.modele ? son[E0] : null, essais: essai, refus, ecoute };
     refus.push(raison);
   }
-  // Rien de bon en trente essais (jamais vu) : un son d'usine tel quel.
-  const son = { ...hasard(usine) };
-  return { son, modele: M.modele ? son[E0] : null, essais: 31, refus, ecoute: jouer(son) };
+  // Rien de bon en trente essais (un tirage sur mille) : un son d'usine, au même volume, le premier qui se joue.
+  let repli;
+  for (let reste = usine.filter((p) => !M.modele || (frais.length ? frais : modeles).includes(p[E0])); reste.length;) {
+    const parent = hasard(reste);
+    reste = reste.filter((p) => p !== parent);
+    const son = { ...parent, ...voixDe(parent, parent[E0]) };
+    if (M.cordes?.includes(son[E0])) son[REL] = Math.min(son[REL], 20);
+    repli = { son, modele: M.modele ? son[E0] : null, essais: 31, refus, ecoute: caler(son) };
+    if ([null, 'pareil'].includes(defaut(son, repli.ecoute, [parent]))) break;
+  }
+  return repli;
 }

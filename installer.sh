@@ -33,10 +33,22 @@ signer() {
     codesign --force --sign - --requirements "=designated => identifier \"$id\"" "$1"
 }
 
-retirer_agent() {
+# L'agent en pause, rien ne rouvre l'appli (un FM-1 rebranché la relancerait entre sa sortie et la suite).
+pause_agent() {
     launchctl bootout "$domaine/local.fm1-relais.veille" 2>/dev/null || true
     # bootout rend la main avant la fin : un bootstrap trop tôt échoue (« Input/output error »).
     for _ in $(seq 50); do launchctl print "$domaine/local.fm1-relais.veille" >/dev/null 2>&1 || break; sleep 0.2; done
+    return 0
+}
+
+# Sur tout abandon : l'agent reprend, sinon l'appli ne s'ouvre plus au branchement.
+reprendre_agent() {
+    [ -e "$agent" ] || return 0
+    for _ in 1 2 3; do launchctl bootstrap "$domaine" "$agent" && return 0; sleep 2; done
+    echo "L'agent de branchement ne s'est pas rechargé : relancer ./installer.sh." >&2
+}
+
+retirer_agent() {
     [ -e "$agent" ] && mv "$agent" ~/.Trash/"local.fm1-relais.veille-$(date +%s).plist"
     return 0
 }
@@ -78,9 +90,12 @@ case "${1:-}" in
     echo "Paquet de développement : $appli"
     ;;
 --retirer)
-    retirer_agent
+    trap reprendre_agent EXIT
+    pause_agent
     quitter_appli
     a_la_corbeille
+    retirer_agent
+    trap - EXIT
     echo "Retirés : l'agent de branchement et $installee (à la Corbeille). Les sauvegardes restent dans ~/Music/FM-1."
     ;;
 "")
@@ -89,11 +104,14 @@ case "${1:-}" in
     construire "$appli" "$travail"
     signer "$appli"
     mkdir -p ~/Applications ~/Library/LaunchAgents
-    retirer_agent
+    trap reprendre_agent EXIT
+    pause_agent
     quitter_appli
     a_la_corbeille
     mv "$appli" "$installee"
     rm -r "$travail"
+    retirer_agent
+    trap - EXIT
     sed "s|__APPLI__|$installee|" "$ici/veille/agent.plist" > "$agent"
     # FM-1 déjà branché : launchd lance le lanceur tout de suite, l'appli s'ouvre.
     for essai in 1 2 3; do

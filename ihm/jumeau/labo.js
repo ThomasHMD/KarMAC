@@ -94,6 +94,19 @@ export async function creerLabo(octets) {
       }
       return usine.get(cle);
     },
+    // Le même son en notes rapprochées : combien se perdent (KARMA ne redéclenche pas STRING et MODAL sur une voix qui sonne).
+    perdues({ piste: t, note, duree }) {
+      const niveaux = Array.from({ length: 6 }, (_, i) => {
+        const n = note + [0, 3, 7][i % 3];
+        coeur.midi([0x90 | t, n, 100]);
+        const joue = coeur.son(duree);
+        coeur.midi([0x80 | t, n, 0]);
+        coeur.son(60);
+        return dB(energie(joue));
+      });
+      coeur.midi([0xB0 | t, 120, 0]);
+      return niveaux.filter((x) => x < Math.max(...niveaux) - 14).length;
+    },
     // Joue `notes` l'une après l'autre avec ces réglages. Volume, envois, arpège, Slicer et insert n'y sont pas.
     ecouter(t, m, params, { notes, duree, transpose = 0 }) {
       if (t !== piste || m !== moteur) {
@@ -101,6 +114,8 @@ export async function creerLabo(octets) {
         [piste, moteur] = [t, m];
         poser(NEUTRE);
       }
+      poser({ 4: 0 });                      // la queue du son d'avant : une voix qui sonne encore ne déclenche pas tout
+      coeur.son(20);
       poser(params);
       coeur.son(60);
       return notes.map((note) => {
