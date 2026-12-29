@@ -1,0 +1,55 @@
+@layer layout {
+  .morceaux-ici { display: inline-flex; gap: 0.1875rem; }
+  .barre .mx-bouton { font-size: var(--t-val); }
+  .barre .mx-vider { display: inline-flex; align-items: center; gap: 0.25rem; }
+  .mx-feuille { inline-size: 0.75rem; block-size: 1rem; flex: none; fill: none; stroke: currentcolor; stroke-width: 1.25; stroke-linejoin: round; }
+  @container barre (max-width: 130rem) { .barre .mx-bouton, .barre .mx-vider { padding: 0 0.3125rem; font-size: var(--t-lab); letter-spacing: -0.01em; } .barre .mx-feuille { display: none; } }
+  /* petit écran : la feuille seule, son nom est lu et dit dans sa bulle */
+  @container barre ((max-width: 1495px) or (max-width: 96rem)) { .mx-vider-nom { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); } .barre .mx-feuille { display: block; } }
+  /* la barre est son propre conteneur : une requête @container ne peut pas régler son écart */
+  @media (max-width: 1535px) { .barre { gap: 0.25rem; } }
+  @media (max-width: 1339px) { .barre { gap: 0.1875rem; } }
+  @container barre (max-width: 82rem) { .morceaux-ici { gap: 0.125rem; } .barre .mx-bouton { padding: 0 0.1875rem; } .barre .mx-vider { padding: 0 0.125rem; min-inline-size: 1.25rem; justify-content: center; } .barre .parties .btn.mini { min-inline-size: 1.125rem; } .barre .btn.icone { min-inline-size: 1.5rem; } }
+
+  .mx-menu { position: fixed; inset: 2.75rem 0 auto; margin: 0 auto; box-sizing: border-box; inline-size: min(54rem, calc(100vw - 1rem)); max-inline-size: none; max-block-size: calc(100dvb - 3.25rem); padding: 0.75rem 1rem; background: var(--s1); color: var(--fg2); border: 1px solid var(--fg3); border-radius: 0.375rem; box-shadow: 0 1rem 3rem #000; overflow: hidden; font-size: var(--t-val); white-space: normal; }
+  .mx-menu:popover-open { display: flex; flex-direction: column; gap: 0.625rem; }
+  .mx-menu p { margin: 0; line-height: 1.35; text-wrap: pretty; }
+  .mx-menu header { display: flex; align-items: baseline; gap: 0.75rem; }
+  .mx-menu header h2 { margin: 0; font-size: 1rem; }
+  .mx-menu header p { color: var(--fg3); }
+  .mx-fermer { margin-inline-start: auto; font-size: 1.125rem; }
+  .mx-debranche { color: var(--warn); }
+  .mx-menu [hidden] { display: none; }
+  .mx-menu .btn { min-block-size: 1.875rem; padding-inline: 0.625rem; white-space: nowrap; }
+  .mx-menu .btn.mini { min-block-size: 1.5rem; padding-inline: 0.375rem; }
+
+  /* ce morceau-ci : le garder sur le Mac, ou le ranger dans la machine */
+  .mx-garder { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+  .mx-garder label, .mx-ranger > span:first-child { color: var(--fg); font-weight: 600; }
+  .mx-champ { min-inline-size: 0; min-block-size: 1.875rem; padding: 0 0.5rem; background: var(--bg); color: var(--fg); border: 1px solid var(--fg3); border-radius: var(--r); font: inherit; }
+  .mx-champ:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .mx-ranger { display: grid; grid-template-columns: 11rem auto; justify-content: start; align-items: center; gap: 0.5rem; }
+  .mx-lettres { display: inline-flex; gap: 0.1875rem; }
+  .mx-menu .mx-lettres .btn { min-inline-size: 2rem; padding-inline: 0; }
+  .mx-menu .mx-charger { font-weight: 600; border-color: var(--fg3); }
+  /* une partie occupée : un trait dessous, lisible sans la couleur */
+  .mx-lettres .btn.occupee { box-shadow: inset 0 -0.1875rem 0 var(--fg3); }
+
+  .mx-tete { display: flex; align-items: center; justify-content: space-between; padding-block-start: 0.625rem; border-block-start: 1px solid var(--line); }
+  .mx-tete h3 { margin: 0; font-size: 0.875rem; color: var(--fg); }
+  .mx-compte { color: var(--fg3); font: 400 var(--t-val) var(--texte); }
+  .mx-liste { list-style: none; margin: 0 -0.375rem 0 0; padding: 0.125rem 0.375rem 0.125rem 0.125rem; min-block-size: 0; display: grid; align-content: start; gap: 0.25rem; overflow-y: auto; overscroll-behavior: contain; }
+  .mx-liste li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.25rem 0.75rem; padding: 0.375rem 0.5rem; background: var(--s2); border: 1px solid transparent; border-radius: var(--r); }
+  .mx-liste li.recu { border-color: var(--t2); }
+  .mx-infos { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; align-items: baseline; min-inline-size: 0; }
+  .mx-infos b { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mx-infos small { font-size: var(--t-lab); color: var(--fg3); white-space: nowrap; }
+  .mx-sons, .mx-abime { grid-column: 1 / -1; font-size: var(--t-lab); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mx-abime { color: var(--warn); }
+  .mx-mettre { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--fg3); font-size: var(--t-lab); }
+  .mx-ranges { display: inline-flex; gap: 0.1875rem; grid-column: -2 / -1; }
+
+  dialog.mx-attente { padding: 0.75rem 1.5rem; border-color: var(--fg2); }
+  dialog.mx-attente:focus { outline: none; }
+  dialog.mx-attente p { margin: 0; font-size: 1rem; color: var(--fg); }
+}

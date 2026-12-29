@@ -1,0 +1,115 @@
+[English](README.md) | **Français**
+
+# KarMAC
+
+Un panneau de contrôle macOS pour le synthétiseur M-VAVE FM-1 sous firmware [KARMA](https://github.com/eatyourgreensstudio-dotcom/karma-fm1) : tous les réglages sur un écran, un séquenceur pas à pas en direct, des morceaux gardés sur le Mac, l'enregistrement en WAV et les sauvegardes. L'appli s'appelle **KarMAC - FM1**.
+
+> **Sans le firmware KARMA sur ton FM-1, KarMAC ne sert à rien.** KARMA est le projet d'origine, par Ariel Muchnik : **<https://github.com/eatyourgreensstudio-dotcom/karma-fm1>**. Tout le mérite du son revient à KARMA et aux projets sur lesquels il est construit. KarMAC ne fait que lui parler en USB.
+
+![Le panneau de KarMAC](docs/captures/panneau-2560x1280.png)
+
+Je l'utilise avec **KARMA 3.2**, et avec la 3.1.6 avant. Je n'ai pas essayé d'autres versions. L'interface est **en français seulement**. Les captures viennent du simulateur intégré, avec une boucle de démonstration.
+
+## Installation
+
+macOS 15 ou plus récent et les Command Line Tools de Xcode. Je l'utilise sur un Mac Apple Silicon ; je ne l'ai pas essayé sur un Mac Intel.
+
+```
+xcode-select --install
+git clone https://github.com/ThomasHMD/KarMAC.git
+cd KarMAC
+./installer.sh
+```
+
+`installer.sh` compile l'appli, l'installe dans `~/Applications/KarMAC - FM1.app` et ajoute un petit agent de session qui l'ouvre quand tu branches le FM-1. Pour retirer les deux (tes fichiers restent dans `~/Music/FM-1`) : `./installer.sh --retirer`.
+
+- **Gatekeeper** : l'appli est signée en ad hoc et n'est pas notarisée. Passe par `git clone`, pas par le ZIP, qui met les fichiers en quarantaine.
+- **Micro** : macOS voit le FM-1 comme un micro. Il demande l'accès la première fois, puis le retient d’une version à l’autre (l'appli est signée par son identifiant). Il sert à entendre le FM-1 sur tes enceintes, et à l'enregistrer quand tu le demandes.
+
+## Branchement
+
+1. Installe d'abord KARMA sur le FM-1, avec [son installateur](https://eatyourgreensstudio-dotcom.github.io/karma-fm1/webapp/installer/).
+2. Relie le FM-1 avec un câble USB qui passe les données. L'appli s'ouvre toute seule et est faite pour se fermer quand tu débranches.
+3. Un clavier MIDI doit être branché en USB au **Mac**. S'il est aussi relié à la prise MIDI du FM-1, allume **Deux câbles**.
+4. Ferme l'éditeur web de KARMA pendant que l'appli tourne : le firmware répond à une question à la fois.
+
+## Ce que ça fait
+
+- **Tous les réglages**, synchronisés dans les deux sens, avec une bulle sur chacun ([liste](docs/PARAMETRES.md)). ⌘Z annule.
+- **Random** sur chaque piste : un son au hasard mais jouable, essayé d'abord dans un KARMA simulé. La séquence ne bouge pas. Sur la batterie, il prend un autre kit d'usine.
+- **Séquenceur en direct** : trois pistes de synthé et la batterie, des pads, l'enregistrement depuis un clavier MIDI. Glisser une note la déplace, Option en glissant ou ⌘D la duplique, tirer son bord change sa longueur.
+- **Tonalité et gamme** du morceau, avec la transposition si tu veux. **Espace** lance et arrête la lecture.
+- **Morceaux gardés sur le Mac**, autant que tu veux, et une **page blanche** qu'un ⌘Z reprend.
+- **Enregistrement WAV** : « Ce que je joue » enregistre en direct ; « Piste par piste » joue la séquence une fois par piste et écrit un fichier par piste, plus le mix.
+- **Sauvegardes** dans `~/Music/FM-1/Sauvegardes/`, au format de l'éditeur web de KARMA.
+- **Tempo et son** : une même horloge MIDI pour le FM-1 et ton clavier, et le son USB du FM-1 sur le Mac.
+- **Mises à jour de KARMA** : FM-1 branché, l'appli demande à GitHub une fois par jour la dernière version publiée. Elle te prévient et ouvre l'installeur officiel. Elle n'écrit jamais le firmware.
+- **Écran simulé** : KARMA n'envoie pas son écran par USB, l'appli fait donc tourner KARMA compilé en WebAssembly. C'est une simulation, pas forcément la page affichée sur ton FM-1.
+
+![Le séquenceur en direct](docs/captures/sequenceur-2560x1280.png)
+
+![La piste de batterie](docs/captures/batterie-2560x1280.png)
+
+![Le menu de tonalité et de gamme](docs/captures/tonalite-2560x1280.png)
+
+![Les morceaux gardés sur le Mac](docs/captures/morceaux.png)
+
+![Le panneau d'enregistrement WAV](docs/captures/enregistrement.png)
+
+![Le menu Branchements](docs/captures/branchements.png)
+
+## Limites
+
+- **L'appli écrit dans ton synthé** (réglages, séquences, projets, restauration). Sauvegarde d'abord ton FM-1 avec l'éditeur web de KARMA, et utilise-la à tes risques.
+- Essayé sur un vrai FM-1 en KARMA 3.2 : lecture et arrêt, séquenceur (déplacer, dupliquer, annuler), page blanche et retour, morceaux, Random, WAV en direct et piste par piste, tempo.
+- Pas essayé sur la vraie machine : le mode STEMS à 8 canaux, la restauration en mémoire permanente, le bouton de mise à jour de KARMA, la page ACID GEN, les raccourcis et panneaux du menu Fichier, le glisser-déposer de fichiers, le débranchement du câble appli ouverte, Deux câbles (ports MIDI virtuels seulement). L'arpégiateur de mon clavier (MiniLab, Sync = Ext) n'a pas été essayé avec la version actuelle.
+- Écran de veille de KARMA 3.2 : après une minute sur la page HOME, le FM-1 répond plus lentement à l'USB, et la tête de lecture a alors environ 30 ms de retard. Laisser une autre page affichée devrait l'éviter (lu dans le code, pas essayé).
+- Moteur PLAITS de KARMA : passer au modèle FOLD puis revenir au modèle d'avant plante le simulateur. Je ne l'ai pas essayé sur la machine. Random ne tire jamais FOLD. Signalé à l'auteur : https://github.com/eatyourgreensstudio-dotcom/karma-fm1/issues/6 (correction proposée : https://github.com/eatyourgreensstudio-dotcom/karma-fm1/pull/7).
+- Les nouveautés de KARMA 3.2 (enregistrement d'échantillons, vocodeur, Bluetooth) n'ont pas de commande dans l'appli.
+- Le mode chanson affiche une position fausse.
+
+## Le simulateur et ses sources
+
+Les deux binaires sont compilés à partir des sources de KARMA et de [`ihm/jumeau/karma_jumeau.c`](ihm/jumeau/karma_jumeau.c) :
+
+- `ihm/jumeau/karma.wasm` : tag `v3.1.6`, commit `1d67ab9`.
+- `ihm/jumeau/karma-3.2.wasm` : tag `v3.2`, commit `0856dd0`.
+
+[`ihm/jumeau/compiler.sh`](ihm/jumeau/compiler.sh) change **une ligne** de `eng_prism.c`, sur une copie, pour que le défaut de FOLD ne plante pas le simulateur. Pour recompiler il faut git, `zig` et `python3` avec Pillow, et des dossiers en dehors du dépôt :
+
+```
+KARMA_TAG=v3.2 KARMA_COMMIT=0856dd0 sh outils/sources-karma.sh ~/karmac-32
+KARMA_SORTIE=ihm/jumeau/karma-3.2.wasm sh ihm/jumeau/compiler.sh ~/karmac-32
+sh outils/sources-karma.sh ~/karmac-316
+sh ihm/jumeau/compiler.sh ~/karmac-316
+```
+
+La dernière commande recopie aussi les licences de la 3.1.6 sur celles de `ihm/jumeau/`.
+
+## Essais
+
+Sans synthé. Avec Node.js :
+
+```
+node essais/tout.mjs
+node essais/calage.mjs
+```
+
+Les essais dans un navigateur prennent Google Chrome, ou un autre Chromium avec `CHROMIUM=<chemin>` :
+
+```
+node essais/compat.mjs
+node essais/hasard.mjs
+node essais/sequenceur.mjs
+node essais/maj-karma.mjs
+```
+
+Les autres scripts de `essais/` attendent `essais/reference.json`, une sauvegarde exportée de ton propre FM-1, qui n'est pas fournie. Un contrôle de temps dans `tout.mjs` est serré et peut échouer de quelques millisecondes.
+
+## Licence
+
+KarMAC est un logiciel libre sous la licence publique générale GNU, version 3 seulement ([`LICENSE`](LICENSE)). Copyright (C) 2026 ThomasHMD. Le simulateur est dérivé de KARMA, lui-même en GPL-3.0-only. Code et polices de tiers : [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+
+## Avertissement
+
+Projet indépendant, non affilié à M-VAVE, au projet KARMA, à Felucca (Hügelton Instruments) ni à Arturia, et sans leur caution. Les noms et marques appartiennent à leurs propriétaires. Aucune garantie.

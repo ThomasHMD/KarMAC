@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>KarMAC - FM1</string>
+    <key>CFBundleDisplayName</key><string>KarMAC - FM1</string>
+    <key>CFBundleIdentifier</key><string>local.fm1-relais</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>2.0</string>
+    <key>CFBundleExecutable</key><string>FM-1</string>
+    <key>CFBundleIconFile</key><string>FM-1</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Le Mac voit le FM-1 comme un micro : l'accès sert à renvoyer son son vers tes enceintes, et à l'enregistrer en WAV seulement quand tu le demandes.</string>
+</dict>
+</plist>

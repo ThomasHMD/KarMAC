@@ -1,0 +1,4 @@
+@layer layout {
+  .graphe.lfo .courbe { cursor: move; touch-action: none; }
+  .graphe .legende-courbe { position: absolute; inset-inline-end: 0.25rem; inset-block-start: 0; font-family: var(--titre); font-size: var(--t-nom); color: var(--fg); pointer-events: none; -webkit-font-smoothing: none; text-shadow: 0 0 0.25rem var(--bg); }
+}

@@ -1,0 +1,52 @@
+@layer layout {
+  .pistes > .p1 { --c: var(--t1); }
+  .pistes > .p2 { --c: var(--t2); }
+  .pistes > .p3 { --c: var(--t3); }
+  .pistes > .p4 { --c: var(--t4); }
+  .piste {
+    --trk: var(--c);
+    display: grid; gap: 0.125rem; align-content: start; min-inline-size: 0; padding: 0.1875rem 0.375rem 0.25rem;
+    background: var(--s1); border: 1px solid var(--line); border-block-start: 0.1875rem solid var(--c); border-radius: var(--r); contain: layout paint;
+  }
+  .piste.choisie { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, var(--s1)); }
+  .piste .r { --acc: var(--c); }
+  .piste > header { display: flex; align-items: center; gap: 0.25rem; min-inline-size: 0; }
+  .piste > header > :not(.son, .de) { flex: none; }
+  @media (width <= 85rem) { .piste > header { gap: 0.125rem; } }
+  .piste .num { flex: none; inline-size: 1.75rem; block-size: 1.75rem; display: grid; place-content: center; padding: 0; background: var(--s2); color: var(--c); border: 0; border-radius: var(--r); font-family: var(--titre); font-size: 1.25rem; -webkit-font-smoothing: none; }
+  .piste.choisie .num { background: var(--c); color: var(--on-acc); }
+  /* Le nom d'abord : s'il manque de place, c'est le mot « Random » qui passe à la ligne, donc hors du bouton ; le dé reste. */
+  .piste .son { flex: 1 1 auto; display: grid; min-inline-size: 0; text-align: start; background: none; border: 0; border-radius: var(--r); padding: 0 0.125rem; }
+  .piste .son:hover { background: var(--s3); }
+  .piste .son b { font-family: var(--titre); font-weight: 400; font-size: 1.125rem; line-height: 1.125rem; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-font-smoothing: none; }
+  .piste.choisie .son b { color: var(--c); }
+  .piste .son span { font-size: var(--t-lab); line-height: 0.75rem; color: var(--fg3); white-space: nowrap; overflow: clip; }
+  .piste .fleche { flex: none; inline-size: 1.25rem; block-size: 1.625rem; padding: 0; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r); color: var(--fg); font-size: 1rem; line-height: 1; }
+  .piste .de { flex: 0 1000 auto; display: flex; flex-wrap: wrap; align-content: start; align-items: center; justify-content: center; gap: 0 0.3125rem; overflow: clip; min-inline-size: 1.625rem; block-size: 1.625rem; padding: 0 0.3125rem; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r); color: var(--fg); font-size: var(--t-lab); }
+  .piste .de svg { flex: none; inline-size: 0.9375rem; block-size: 1.5rem; fill: currentColor; }
+  .piste .de:hover:enabled { background: var(--s3); }
+  .piste .de:active:enabled { background: var(--c); color: var(--on-acc); }
+  .piste .moteur { flex: none; max-inline-size: 5.25rem; background: var(--s2); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r); font-size: var(--t-lab); block-size: 1.625rem; }
+  .piste .temoin { flex: none; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--s3); }
+  .piste .temoin.on { background: var(--c); box-shadow: 0 0 0.5rem var(--c); }
+  .piste .arcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.125rem; min-block-size: 6.5rem; align-content: start; }
+  .piste .pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 0.125rem; min-block-size: 6.5rem; }
+  .piste .pad { min-inline-size: 0; padding: 0 0.125rem; background: var(--s2); border: 1px solid transparent; border-radius: 0.125rem; color: var(--fg2); font-size: var(--t-lab); line-height: 0.75rem; letter-spacing: -0.02em; white-space: nowrap; overflow: clip; }
+  .piste .pad:hover { border-color: var(--c); }
+  .piste .pad:active, .piste .pad[aria-pressed="true"] { background: var(--c); color: var(--on-acc); }
+  .piste .mix .r-cellule { block-size: 1.875rem; }
+  .piste .mix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.125rem var(--gap); }
+  .piste .mix > .r[data-id="63"] { grid-column: span 1; }
+  .piste.muet > :not(header) { opacity: 0.4; }
+  .piste.muet .son b { color: var(--fg3); }
+  .piste.solo { outline: 1px dashed var(--fg); outline-offset: -0.1875rem; }
+  @media (min-height: 1250px) {
+    /* les arcs grandissent avec la hauteur : 60 px à 1280 (Dock visible), 66 px à partir de 1370 */
+    .piste { --arc: min(3rem, calc(60px + (100dvh - 1280px) * 0.07)); }
+    .piste .arcs, .piste .pads { min-block-size: calc(2 * var(--arc)); }
+    .piste .arcs .r-arc { block-size: var(--arc); }
+    .piste .arcs .r-arc[data-type="valeur"] { grid-template-rows: calc(var(--arc) - 0.75rem) auto; }
+    .piste .arcs .r-arc svg { inline-size: calc(var(--arc) - 0.75rem); block-size: calc(var(--arc) - 0.75rem); }
+    .piste .mix .r-cellule { block-size: min(1.875rem, calc(var(--cell-h) + 4px)); }
+  }
+}

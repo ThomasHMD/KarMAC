@@ -1,0 +1,11 @@
+@layer layout {
+  /* les deux courbes ont la même hauteur : deux rangées de cellules */
+  .graphe { position: relative; block-size: calc(var(--cell-h) + 2px); margin-block-end: 1px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); }
+  .graphe .courbe { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+  .graphe .f { fill: none; stroke: var(--trk); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .graphe .s { fill: color-mix(in srgb, var(--trk) 22%, transparent); }
+  .graphe .r { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
+  .graphe .point { position: absolute; translate: -50% -50%; inline-size: 0.6875rem; block-size: 0.6875rem; padding: 0; border-radius: 50%; border: 2px solid var(--trk); background: var(--bg); cursor: move; touch-action: none; }
+  .graphe .point:hover { background: var(--trk); }
+  .mod > .zone-graphe { flex: none; }
+}

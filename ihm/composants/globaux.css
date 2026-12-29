@@ -1,0 +1,9 @@
+@layer layout {
+  .globaux > .cols { grid-template-columns: minmax(0, 1.01fr) minmax(0, 0.92fr) minmax(0, 1.15fr); }
+  .globaux .r { --acc: #6f6f7a; }
+  .hex-note { font-size: var(--t-lab); line-height: 1.0625rem; color: var(--fg3); white-space: nowrap; }
+  .mod > header:has(> .hex-sans) { flex-wrap: wrap; row-gap: 0; }
+  .hex-sans { flex-basis: 100%; margin: 0; font-size: var(--t-lab); line-height: 0.875rem; color: var(--warn); }
+  .mod.sans-kit > .g2 { opacity: 0.6; }
+  .globaux .r > .v { color: var(--fg2); }
+}

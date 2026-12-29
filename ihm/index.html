@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KarMAC - FM1</title>
+<link rel="preload" href="polices/terminus.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="composants/reglage.css">
+<link rel="stylesheet" href="composants/barre.css">
+<link rel="stylesheet" href="composants/carte-piste.css">
+<link rel="stylesheet" href="composants/panneau-piste.css">
+<link rel="stylesheet" href="composants/globaux.css">
+<link rel="stylesheet" href="composants/enveloppe.css">
+<link rel="stylesheet" href="composants/lfo.css">
+<link rel="stylesheet" href="composants/bulle.css">
+<link rel="stylesheet" href="composants/pave.css">
+</head>
+<body data-etat="connexion">
+
+<header class="barre" id="barre"></header>
+
+<section class="pistes" aria-label="Les quatre pistes">
+  <section data-piste="0" aria-label="Piste 1"></section>
+  <section data-piste="1" aria-label="Piste 2"></section>
+  <section data-piste="2" aria-label="Piste 3"></section>
+  <section data-piste="3" aria-label="Piste 4, batterie"></section>
+</section>
+
+<main class="travail">
+  <section class="zone detail" id="detail" aria-label="Piste choisie"></section>
+  <section class="zone globaux" id="globaux" aria-label="Effets et réglages globaux"></section>
+</main>
+
+<section class="sequenceur zone" id="sequenceur" aria-label="Séquenceur en direct" hidden></section>
+
+<div class="sol">
+  <section class="zone seq" id="seq" aria-label="Séquence de la piste choisie"></section>
+  <section class="bas" id="clavier" aria-label="Clavier et notes jouées"></section>
+  <aside class="zone machine" id="machine" aria-label="La machine, écran simulé"></aside>
+</div>
+
+<footer class="pied">
+  <span class="gestes">Espace : lecture · Glisser ou molette · Maj : fin · flèches, Page préc./suiv. · double-clic ou Entrée : taper · Option-clic ou Suppr : valeur d’origine · ⌘Z annuler</span>
+  <label class="aide-bulles"><input type="checkbox" switch role="switch" id="bulles-reglages" checked><span>Infobulles des réglages</span></label>
+</footer>
+
+<div class="bandeau-debranche" id="debranche" hidden>
+  <p><b>Branche le FM-1</b><span>Prise USB du Mac, machine allumée. L’écran se remplit dès qu’elle répond.</span></p>
+</div>
+
+<div id="sons-emplacement"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

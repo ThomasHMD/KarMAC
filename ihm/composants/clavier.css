@@ -1,0 +1,36 @@
+.bas > .cl { grid-row: 1 / -1; }
+.cl { display: grid; grid-template-rows: auto minmax(3rem, 1fr); gap: 0.25rem; block-size: 100%; min-block-size: 0; min-inline-size: 0; }
+.cl header { display: flex; align-items: center; gap: 0.75rem; min-inline-size: 0; font-size: 0.6875rem; }
+.cl-joue { flex: 1; min-inline-size: 0; white-space: nowrap; overflow: clip; text-overflow: ellipsis; color: var(--fg); }
+/* ce qui est allumé : un cadre par état, avec « Couper » dedans. Le cadre est un contour (outline) : la ligne ne
+   grandit pas, le clavier ne bouge pas. Jaune : les touches du FM-1 seules ; blanc : tout ce qu'on joue. */
+.cl-etats { display: contents; }
+.cl-etat { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; font-weight: 600; color: var(--src-fm1); padding-inline-start: 0.375rem; outline: 1px solid; outline-offset: -1px; border-radius: var(--r); }
+.cl-etat.cl-arp { color: var(--fg); }
+.cl-etat[hidden] { display: none; }
+/* ce qui est allumé passe avant la légende des couleurs : la ligne « Joué : » a besoin de la place */
+.cl-etats:has(> :not([hidden])) ~ .cl-legende { display: none; }
+.cl-legende { display: flex; gap: 0.625rem; margin: 0; padding: 0; list-style: none; color: var(--fg3); white-space: nowrap; }
+.cl-legende li { display: inline-flex; align-items: center; gap: 0.25rem; }
+.cl-legende i { display: inline-block; inline-size: 0.625rem; block-size: 0.625rem; border-radius: 0.125rem; }
+.cl-legende .fm1 { background: var(--src-fm1); }
+.cl-legende .clavier { background: var(--src-midi); border-block-start: 0.125rem solid var(--fg); }
+.cl-legende .ecran { background: var(--src-ecran); border-radius: 50%; }
+.cl-legende .sequence { border: 0.125rem solid var(--t1); }
+.cl-outils { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
+.cl-outils input { accent-color: var(--trk, var(--fg)); }
+.cl-outils label { display: inline-flex; align-items: center; gap: 0.25rem; margin-inline-end: 0.375rem; }
+.cl-oct { color: var(--fg3); }
+.cl-touches { position: relative; touch-action: none; user-select: none; padding: 0; min-block-size: 0; }
+.cl-touche { position: absolute; inset-block: 0.9375rem 0; background: #d9d9de; border: 1px solid var(--bg); border-radius: 0 0 0.1875rem 0.1875rem; cursor: pointer; overflow: clip; display: flex; align-items: end; justify-content: center; }
+.cl-touche.noire { inset-block-end: 38%; background: #141418; border-color: var(--s3); z-index: 1; }
+.cl-touche span { position: relative; font-size: 0.6875rem; line-height: 1; padding-block-end: 0.125rem; color: #333; white-space: nowrap; }
+.cl-vel { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 0; }
+.cl-touche.jouee .cl-vel { block-size: calc(25% + var(--v, 0) * 75%); }
+.cl-touche.clavier .cl-vel { border-block-start: 0.1875rem solid var(--fg); }
+.cl-touche.jouee { box-shadow: inset 0 0 0 1px var(--bg); }
+.cl-touche.jouee span { color: #000; font-weight: 700; }
+.cl-touche.par-seq { box-shadow: inset 0 0 0 0.1875rem var(--piste); }
+.cl-touche:focus-visible { outline: 0.125rem solid var(--trk, var(--fg)); outline-offset: -0.25rem; }
+.cl-plage { position: absolute; inset-block-start: 0; block-size: 0.875rem; box-sizing: border-box; border-block-start: 0.125rem solid var(--src-fm1); border-inline: 0.125rem solid var(--src-fm1); pointer-events: none; }
+.cl-plage b { position: absolute; inset-inline-start: 0.25rem; inset-block-start: 0; font-size: 0.6875rem; line-height: 0.6875rem; font-weight: 700; color: var(--src-fm1); white-space: nowrap; }

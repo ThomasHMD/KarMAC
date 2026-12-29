@@ -1,0 +1,29 @@
+@layer layout {
+  .detail > .cols, .globaux > .cols { flex: 1; min-block-size: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 0.4375rem; align-items: stretch; }
+  .colonne { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-inline-size: 0; min-block-size: 0; }
+  /* deux rangées communes aux colonnes de la piste : les titres du bas s'alignent */
+  .detail > .cols { grid-template-rows: auto auto; align-content: space-between; row-gap: 2px; }
+  .detail .colonne { display: grid; grid-row: 1 / span 2; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; align-content: normal; }
+  .detail .colonne > :only-child { grid-row: 1 / -1; align-self: start; }
+  .colonne > .haut { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-inline-size: 0; }
+  .detail .colonne > .mod:last-child:not(:only-child) { align-self: start; }
+  .mod > .g2.insert { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 0.1875rem; }
+  .mod > .g2.insert > * { grid-column: span 2; }
+  .mod > .g2.insert > :first-child { grid-column: 1 / -1; }
+  .mod > .g2.insert > :nth-child(6) { grid-column: span 4; }
+  .detail > .cols.synth { grid-template-columns: minmax(0, 0.97fr) minmax(0, 0.96fr) minmax(0, 1.11fr) minmax(0, 0.94fr) minmax(0, 1.12fr); }
+  .detail > .cols.batt { grid-template-columns: minmax(0, 1.07fr) minmax(0, 0.93fr) minmax(0, 1.12fr) minmax(0, 0.88fr); }
+  .mod { display: flex; flex-direction: column; min-inline-size: 0; margin: 0; flex: 0 0 auto; }
+  .mod > header { display: flex; align-items: center; gap: 0.3125rem; min-block-size: 1.0625rem; }
+  .mod + .mod > header { margin-block-start: 0.125rem; }
+  .mod > header h3 { font-size: 0.9375rem; line-height: 1.0625rem; white-space: nowrap; }
+  .mod > header .sous { font-size: var(--t-lab); line-height: 1.0625rem; color: var(--fg3); white-space: nowrap; }
+  .mod > header .fin:empty { display: none; }
+  .mod > header .fin { margin-inline-start: auto; min-inline-size: 0; overflow: clip; }
+  .mod > header .usine { padding: 0 0.25rem; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r); color: var(--fg); font-size: var(--t-lab); line-height: 0.9375rem; white-space: nowrap; cursor: pointer; }
+  .mod > header .ic { font-size: 0.8125rem; color: var(--trk); }
+  .mod > .g2 { row-gap: 1px; grid-auto-rows: var(--cell-h); }
+  .mod > .g2 > .r-cellule, .mod > .g2 > .r-action { block-size: var(--cell-h); }
+  .detail .bande { min-block-size: 0; margin-block-end: 0.125rem; }
+  .globaux .mod > header .ic { color: var(--neutre); }
+}

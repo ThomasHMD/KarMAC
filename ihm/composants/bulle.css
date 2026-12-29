@@ -1,0 +1,26 @@
+/* L'infobulle unique et le repère « i ». Sans @layer : la feuille passe devant les styles de popover du navigateur. */
+.bulle { position: fixed; inset: auto; margin: 0; box-sizing: border-box; inline-size: max-content; max-inline-size: min(22rem, calc(100vw - 12px)); padding: 0.5rem 0.625rem; overflow: auto; background: var(--s1); color: var(--fg2); border: 1px solid var(--fg3); border-radius: var(--r); box-shadow: 0 0.5rem 2rem #000; font-size: var(--t-val); line-height: 1.35; text-align: start; white-space: normal; text-wrap: pretty; }
+.bulle:popover-open { display: grid; gap: 0.3125rem; }
+.bulle.reglage { pointer-events: none; }
+.bulle .nb { white-space: nowrap; }
+.bulle .bulle-titre { font-family: var(--titre); font-size: var(--t-nom); line-height: 1.25rem; color: var(--fg); -webkit-font-smoothing: none; }
+.bulle b { color: var(--fg); }
+.bulle .bulle-etat { color: var(--fg); }
+.bulle .bulle-attention, .bulle .bulle-attention b { color: var(--warn); }
+.bulle .bulle-machine { color: var(--fg3); font-size: var(--t-lab); }
+
+/* 13 px dessiné, 21 px cliquable */
+.bulle-i { position: relative; flex: none; display: inline-grid; place-content: center; inline-size: 0.875rem; block-size: 0.875rem; padding: 0; border: 1px solid var(--fg3); border-radius: 50%; background: none; color: var(--fg2); font-family: var(--texte); font-size: var(--t-min); font-weight: 700; line-height: 1; cursor: help; }
+.bulle-i::after { content: ""; position: absolute; inset: -0.25rem; border-radius: 50%; }
+.bulle-i:hover, .bulle-i[aria-expanded="true"] { border-color: var(--fg); color: var(--fg); }
+
+.aide-bulles { display: inline-flex; flex: none; align-items: center; gap: 0.3125rem; margin-inline-start: auto; font-size: var(--t-lab); color: var(--fg3); white-space: nowrap; cursor: pointer; }
+/* `switch` : un interrupteur sous WebKit, une case à cocher ailleurs */
+.aide-bulles input { margin: 0; accent-color: var(--neutre); }
+
+/* la ligne d'invitation d'une séquence vide : grise, au milieu, sans jamais prendre un clic */
+.sq-grille, .bt-grille { position: relative; }
+.sq-grille[data-vide]::after, .bt-grille[data-vide]::after { content: attr(data-vide); position: absolute; inset: 0; margin: auto; inline-size: fit-content; block-size: fit-content; max-inline-size: 90%; padding: 0.25rem 0.625rem; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); color: var(--fg3); font-size: var(--t-val); line-height: 1.25; text-align: center; pointer-events: none; z-index: 1; }
+/* batterie : au milieu de la grille il y a les noms des voies ; le message reste sur les cases */
+.bt-grille[data-vide]::after { inset-inline: 6rem 50%; }
+@container (min-height: 20rem) { .bt-grille[data-vide]::after { inset-inline: 7rem 0; } }

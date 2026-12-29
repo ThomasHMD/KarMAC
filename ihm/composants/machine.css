@@ -1,0 +1,74 @@
+.machine > .mc { min-block-size: 0; min-inline-size: 0; }
+.mc { block-size: 100%; min-block-size: 0; overflow: clip; background: #1d1d1f; border: 1px solid #3a3a3e; border-radius: 0.5rem; }
+/* étroit : écran à gauche des touches ; large : la façade complète, les touches sur toute la largeur */
+.mc-corps { display: grid; grid-template-columns: 4.25rem auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "gauche ecran droite" "gauche ecran touches"; gap: 0.125rem 0.375rem; block-size: 100%; padding: 0 0.3125rem; min-block-size: 0; }
+.mc.large .mc-corps { grid-template-columns: 9rem auto minmax(0, 1fr); grid-template-rows: auto minmax(3rem, 1fr); grid-template-areas: "gauche ecran droite" "touches touches touches"; gap: 0.375rem 0.75rem; padding: 0.375rem 0.5rem; }
+.mc-gauche { grid-area: gauche; display: flex; flex-direction: column; justify-content: space-between; min-block-size: 0; padding-block: 0.125rem; }
+.mc-droite { grid-area: droite; display: flex; flex-direction: column; justify-content: space-evenly; gap: 0.125rem; min-inline-size: 0; min-block-size: 0; }
+.mc-ecran { grid-area: ecran; position: relative; align-self: center; line-height: 0; }
+.mc-ecran canvas { inline-size: var(--ecran, 240px); block-size: var(--ecran, 240px); image-rendering: pixelated; background: #000; }
+.mc-voile { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; font-size: 0.8125rem; line-height: 1.2; color: var(--fg2); text-align: center; }
+.mc-voile[hidden] { display: none; }
+.mc-etiquette { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 0.25rem; margin: 0; font-size: 0.6875rem; color: var(--fg3); line-height: 0.8125rem; text-align: center; }
+.mc-potards { display: grid; gap: 0.0625rem; }
+.mc-carre { grid-template-columns: minmax(0, 1fr); }
+.mc.large .mc-carre { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.25rem; }
+.mc-quatre { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mc-commun { margin: 0; font-size: 0.6875rem; line-height: 0.6875rem; color: #8e8e93; text-align: center; }
+.mc-potard { display: grid; justify-items: center; align-content: center; min-inline-size: 0; padding: 0; background: none; border: 0; border-radius: 0.25rem; cursor: ns-resize; touch-action: none; line-height: 1; }
+.mc-potard[aria-disabled="true"] { cursor: help; opacity: 0.6; }
+.mc-rond { position: relative; inline-size: 1.375rem; aspect-ratio: 1; border-radius: 50%; background: #2a2a2d; border: 0.125rem solid #4a4a50; }
+.mc-rond i { position: absolute; inset: 0; rotate: 0deg; }
+.mc-rond i::after { content: ""; position: absolute; inset-inline-start: calc(50% - 0.0625rem); inset-block-start: 0.0625rem; inline-size: 0.125rem; block-size: 0.375rem; background: #e2e2e5; border-radius: 1px; }
+.mc-potard:hover .mc-rond { border-color: var(--fg2); }
+.mc-nom { font-size: 0.6875rem; line-height: 0.75rem; color: #e2e2e5; white-space: nowrap; }
+.mc-marque { font-size: 0.6875rem; line-height: 0.75rem; color: #8e8e93; white-space: nowrap; }
+.mc-potard .mc-marque { display: none; }
+.mc-octaves { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
+.mc.large .mc-octaves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* six boutons par rangée comme la façade ; faute de largeur, chaque rangée se replie en deux fois trois */
+.mc-boutons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.1875rem; }
+/* le nom de la machine ne s'ajoute au nom complet que si les six boutons tiennent sur une rangée */
+.mc-droite { container: droite / inline-size; }
+.mc .mc-bouton .mc-marque { display: none; }
+@container droite (min-width: 30rem) {
+  .mc-boutons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .mc.large .mc-bouton .mc-marque { display: inline; }
+}
+.mc-bouton { display: grid; place-content: center; justify-items: center; min-inline-size: 0; min-block-size: 1.375rem; padding: 0; background: #2a2a2d; border: 1px solid #4a4a50; border-radius: 0.25rem; cursor: pointer; touch-action: none; line-height: 1; overflow: clip; }
+.mc.large .mc-bouton { min-block-size: 2rem; }
+.mc-bouton .mc-nom { letter-spacing: -0.01em; }
+.mc-bouton.faible { background: #55534a; }
+.mc-bouton.allume { background: #fff4d6; }
+.mc-bouton.allume span { color: #1d1d1f; }
+.mc-bouton.allume.mc-b10 { background: #5fe08a; }
+.mc-bouton.tenu { border: 0.125rem solid #fff4d6; }
+.mc-bouton.verrou { border-color: #79b8ff; }
+.mc-touches { grid-area: touches; position: relative; align-self: end; block-size: 100%; min-block-size: 2.5rem; max-block-size: 5.5rem; touch-action: none; }
+/* comme sur la façade : deux rangées en quinconce, les noires au-dessus, entre les blanches ; le voyant au bas du cabochon */
+.mc-touche { position: absolute; inset-block: 50% 0; padding: 0; background: none; border: 0; cursor: pointer; touch-action: none; display: grid; justify-items: center; align-content: end; }
+.mc-touche.noire { inset-block: 0 50%; z-index: 1; }
+.mc-touche::before { content: ""; position: absolute; inset: 0.0625rem; background: #c9c9ce; border-radius: 0.1875rem; box-shadow: inset 0 -0.1875rem 0 #8e8e93; }
+.mc-touche.noire::before { inset-inline: 0; background: #0b0b0c; border: 1px solid #77777f; box-shadow: inset 0 -0.1875rem 0 #34343a; }
+.mc-touche i { position: relative; inline-size: 0.375rem; aspect-ratio: 1; margin-block-end: 0.375rem; border-radius: 50%; background: transparent; }
+.mc-touche.faible i { background: #8a8a8e; }
+.mc-touche.allume i { background: #ffb340; box-shadow: 0 0 0.375rem #ffb340; }
+.mc-touche.jouee::before { background: var(--source); }
+/* hachurée : la touche pressée est l'une de celles-là ; cerclée : la note qui sonne, avec un filet sombre car le jaune
+   se voit mal sur le gris clair */
+.mc-touche.doute::before { background-image: repeating-linear-gradient(45deg, var(--source) 0 0.1875rem, #0000 0.1875rem 0.375rem); }
+.mc-touche.sonne::after { content: ""; position: absolute; inset: 0.0625rem; border: 0.1875rem solid var(--sonne); border-radius: 0.1875rem; box-shadow: inset 0 0 0 1px #0b0b0c; pointer-events: none; }
+.mc-touche.noire.sonne::after { inset-inline: 0; }
+.mc button:focus-visible { outline: 2px solid #fff4d6; outline-offset: -2px; }
+.mc.eteinte :is(.mc-gauche, .mc-droite, .mc-touches) { opacity: 0.5; }
+/* écran à 2× : toute la façade grandit avec lui */
+.mc.grand .mc-corps { grid-template-columns: 5.75rem auto minmax(0, 1fr); gap: 0.375rem 0.625rem; padding: 0.375rem 0.5rem; }
+.mc.grand .mc-rond { inline-size: 2.25rem; }
+.mc.grand .mc-rond i::after { block-size: 0.625rem; }
+.mc.grand :is(.mc-nom, .mc-commun, .mc-etiquette) { font-size: 0.8125rem; line-height: 1rem; }
+.mc.grand .mc-bouton { min-block-size: 2.25rem; }
+.mc.grand .mc-bouton .mc-nom { font-size: 0.75rem; }
+.mc.grand .mc-octaves .mc-bouton { min-block-size: 2.25rem; }
+.mc.grand .mc-touches { min-block-size: 6rem; max-block-size: 6.5rem; }
+.mc.grand .mc-droite { justify-content: space-between; }
+.mc-bouton[aria-disabled="true"] { opacity: 0.45; cursor: help; }

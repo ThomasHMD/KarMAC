@@ -1,0 +1,22 @@
+@layer layout {
+  /* le groupe prend toute la colonne, le pavé ce qui reste sous ses réglages */
+  .detail .colonne > .mod.remplit { align-self: stretch; }
+  .mod.remplit > .g2 { flex: none; }
+  /* « Garder ce rythme » entier à 1280 */
+  .mod.remplit > header { gap: 0.1875rem; }
+  .mod.remplit > header .garder { padding-inline: 0.125rem; }
+  .mod > .zone-pave { flex: 1 1 0; display: flex; min-block-size: 3.5rem; padding-block: 0.25rem; }
+  .pave { position: relative; flex: 1; min-inline-size: 0; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); cursor: crosshair; touch-action: none; overflow: clip; user-select: none; }
+  .pave-carte { position: absolute; inset: 0.75rem; }
+  .pave-rythme, .pave-point { position: absolute; inset-inline-start: calc(var(--x, 0.5) * 100%); inset-block-end: calc(var(--y, 0.5) * 100%); translate: -50% 50%; border-radius: 50%; }
+  /* un rythme : discret, plus clair et plus gros quand on l'entend */
+  .pave-rythme { inline-size: 0.375rem; block-size: 0.375rem; scale: calc(1 + var(--pres, 0) * 0.6); background: color-mix(in srgb, var(--fg) calc(var(--pres, 0) * 100%), var(--s3)); }
+  .pave-point { inline-size: 1rem; block-size: 1rem; border: 0.1875rem solid var(--trk); background: none; box-shadow: 0 0 0 1px var(--bg); }
+  /* entre la rangée du bas et la suivante, sans arrêter la souris */
+  .pave-phrase { position: absolute; inset-inline: 0; inset-block-end: calc(0.75rem + (100% - 1.5rem) / 8); translate: 0 50%; margin: 0 auto; inline-size: fit-content; max-inline-size: calc(100% - 1rem); padding: 0.0625rem 0.375rem; background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: var(--r); font-size: var(--t-min); line-height: 1.2; text-align: center; text-wrap: balance; color: var(--fg); pointer-events: none; transition: opacity 0.4s ease-out; }
+  .pave-phrase.efface { opacity: 0; }
+  .pave.coupe > .pave-carte { opacity: 0.45; }
+  .pave.sans-objet { cursor: default; }
+  .pave.sans-objet > .pave-carte { display: none; }
+  .pave.sans-objet > .pave-phrase { inset-block: 0; block-size: fit-content; margin-block: auto; translate: none; color: var(--fg2); }
+}

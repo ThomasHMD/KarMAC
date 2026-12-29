@@ -1,0 +1,63 @@
+.sv { display: inline-flex; gap: 0.1875rem; align-items: center; white-space: nowrap; }
+/* L'état : deux lignes (« Gardé à » / l'heure) dans une largeur fixe, pour que la barre ne bouge jamais d'un état à
+   l'autre ; il ne rétrécit pas. */
+.sv-direct { flex: none; inline-size: 2.75rem; text-align: end; font-size: var(--t-lab); line-height: 1.2; white-space: normal; font-variant-numeric: tabular-nums; color: var(--fg3); }
+.sv-direct.ratee { color: var(--warn); font-weight: 600; }
+.sv.occupe .btn { cursor: progress; }
+.barre .sv .btn { padding-inline: 0.1875rem; }
+/* « Garder » seul quand la place manque : Morceaux et Page blanche passent avant */
+@container barre (max-width: 112rem) { .sv-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); } }
+@container barre (max-width: 112rem) {
+  .barre .sv .btn { font-size: var(--t-lab); padding-inline: 0.125rem; }
+  /* la place manque : l'état passe avant le compte des versions (lu quand même, et visible dans la fenêtre) */
+  .sv-compte { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); }
+}
+.sv-boite { inline-size: min(56rem, 94vw); max-block-size: 88dvb; padding: 0; background: var(--s1); color: var(--fg2); border: 1px solid var(--fg3); border-radius: 0.375rem; overscroll-behavior: contain; }
+.sv-boite[open] { display: flex; flex-direction: column; }
+.sv-boite::backdrop { background: rgb(0 0 0 / 0.7); }
+.sv-boite > header { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem; }
+.sv-boite > header h2 { margin-inline-end: auto; }
+.sv-role { margin: 0; padding: 0 0.75rem 0.5rem; font-size: var(--t-val); line-height: 1.35; text-wrap: pretty; }
+.sv-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; padding: 0 0.75rem; }
+.sv-groupe { display: flex; flex-direction: column; align-items: stretch; gap: 0.375rem; padding: 0.5rem 0.625rem; border: 1px solid var(--s3); border-radius: 0.25rem; }
+.sv-groupe h3 { margin: 0; font-size: 0.875rem; color: var(--fg); }
+.sv-groupe .btn { min-block-size: 1.875rem; white-space: normal; }
+.sv-note { margin: 0; font-size: 0.6875rem; line-height: 1.35; color: var(--fg3); text-wrap: pretty; }
+.sv-propose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.5rem 0.75rem 0; padding: 0.5rem 0.625rem; border: 1px solid var(--t2); border-radius: 0.25rem; color: var(--fg); }
+.sv-propose[hidden] { display: none; }
+.sv-depot { position: fixed; inset: 0.5rem; inline-size: auto; block-size: auto; margin: 0; border: 3px dashed var(--fg); border-radius: 0.5rem; background: rgb(0 0 0 / 0.82); color: var(--fg); pointer-events: none; }
+.sv-depot:popover-open { display: grid; place-content: center; }
+.sv-depot p { margin: 0; font-family: var(--titre); font-size: 2rem; -webkit-font-smoothing: none; }
+.sv-etat { min-block-size: 1.25rem; padding: 0.25rem 0.75rem; font-size: 0.6875rem; color: var(--fg3); }
+.sv-etat.erreur { color: var(--warn); font-size: 0.8125rem; font-weight: 600; }
+.sv-liste { list-style: none; margin: 0; padding: 0 0.75rem 0.75rem; display: grid; gap: 0.25rem; overflow-y: auto; overscroll-behavior: contain; }
+.sv-liste li.sv-section { display: block; padding: 0.375rem 0 0; background: none; }
+.sv-section h3 { margin: 0; font-size: 0.8125rem; color: var(--fg); }
+.sv-liste li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: center; padding: 0.375rem 0.5rem; background: var(--s2); border-radius: 0.25rem; }
+.sv-infos { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.5rem; min-inline-size: 0; }
+.sv-titre { color: var(--fg); overflow-wrap: anywhere; }
+.sv-infos small { font-size: 0.6875rem; color: var(--fg3); }
+.sv-diff { flex-basis: 100%; }
+.sv-infos small.sv-diff.pareil { color: var(--t2); }
+.sv-infos small.sv-diff.erreur { color: var(--warn); }
+.sv-badges { display: inline-flex; gap: 0.25rem; }
+.sv-badge { font-size: 0.6875rem; padding: 0 0.25rem; border: 1px solid var(--s3); border-radius: 0.1875rem; white-space: nowrap; }
+.sv-badge.son { border-style: dashed; }
+.sv-boutons { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.25rem; }
+.sv-renom { display: inline-flex; gap: 0.25rem; flex: 1 1 100%; }
+.sv-nom-champ { flex: 1; min-inline-size: 0; background: var(--bg); color: var(--fg); border: 1px solid var(--fg2); border-radius: 0.25rem; padding: 0.125rem 0.375rem; font: inherit; }
+.sv-restauration { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+.sv-restauration fieldset { display: flex; flex-wrap: wrap; gap: 0.125rem 0.75rem; margin: 0; padding: 0.25rem 0.5rem; border: 1px solid var(--s3); border-radius: 0.25rem; }
+.sv-restauration label { display: inline-flex; align-items: center; gap: 0.25rem; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #000; font-weight: 600; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.sv-bulle { position: fixed; inset: 3rem 0.5rem auto auto; margin: 0; padding: 0.375rem 0.625rem; background: var(--s2); color: var(--fg); border: 1px solid var(--t2); border-radius: 0.25rem; font-size: 0.8125rem; }
+.sv-bulle:popover-open { display: flex; align-items: center; gap: 0.375rem; }
+.sv-restauration input { accent-color: var(--fg); }
+.sv-conf label { display: flex; gap: 0.5rem; align-items: center; margin-block: 0.5rem; }
+.sv-conf input { accent-color: var(--fg); }
+.sv-conf menu { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin: 0.75rem 0 0; padding: 0; }
+.sv-conf h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+dialog.confirmation.sv-conf { inline-size: min(34rem, 94vw); max-inline-size: 34rem; }
+.sv-conf form { display: block; }
+.sv-conf p { margin: 0 0 0.5rem; }

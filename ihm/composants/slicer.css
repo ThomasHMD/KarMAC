@@ -1,0 +1,17 @@
+.sl { display: grid; gap: 0.1875rem; min-inline-size: 0; margin-block-end: 0.25rem; }
+.sl-bande { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 0.125rem; block-size: 2rem; padding: 0; background: none; border: 0; cursor: pointer; }
+.sl-bande i { background: var(--s2); border: 1px solid var(--line); border-radius: 0.125rem; }
+.sl-bande i:nth-child(4n+1) { border-inline-start: 0.125rem solid var(--fg3); }
+.sl-bande i.on { background: var(--trk); border-color: var(--trk); }
+.sl-bande i.tete { box-shadow: inset 0 0 0 0.1875rem var(--fg); }
+.sl-motifs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.125rem; }
+.sl-motif { min-inline-size: 0; min-block-size: 1.125rem; padding: 0; background: var(--s2); border: 1px solid var(--line); border-radius: 0.125rem; font-size: 0.6875rem; line-height: 1; color: var(--fg2); cursor: pointer; }
+.sl-motif:hover { border-color: var(--fg2); }
+.sl-motif[aria-checked="true"] { background: var(--trk); border-color: var(--trk); color: var(--on-acc); font-weight: 700; }
+.sl-cadre { position: relative; display: grid; }
+.sl.coupe .sl-bande i, .sl.coupe .sl-bande i.on { background: var(--s2); border-color: var(--line); }
+.sl.coupe .sl-bande i.on { background: var(--s3); }
+/* coupé : l'état du module, sur toute la bande, en pointillés comme un réglage sans effet (pas une bulle posée là) */
+.sl-coupe { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; border: 1px dashed var(--fg3); border-radius: 0.125rem; background: color-mix(in srgb, var(--s1) 82%, transparent); font-size: 0.6875rem; line-height: 1.2; color: var(--fg); pointer-events: none; }
+.sl-coupe[hidden] { display: none; }
+.sl.coupe .sl-motif[aria-checked="true"] { background: var(--s3); border-color: var(--fg3); color: var(--fg); }

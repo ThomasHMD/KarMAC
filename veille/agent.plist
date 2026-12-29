@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>local.fm1-relais.veille</string>
+    <key>ProgramArguments</key>
+    <array><string>__APPLI__/Contents/MacOS/FM-1-veille</string></array>
+    <key>AssociatedBundleIdentifiers</key><string>local.fm1-relais</string>
+    <key>LaunchEvents</key>
+    <dict>
+        <key>com.apple.iokit.matching</key>
+        <dict>
+            <key>local.fm1-relais.branchement</key>
+            <dict>
+                <!-- M-VAVE FM-1 sous KARMA (ioreg : « FM-1 KARMA », 0x1209 / 0x0001) -->
+                <key>IOProviderClass</key><string>IOUSBHostDevice</string>
+                <key>idVendor</key><integer>4617</integer>
+                <key>idProduct</key><integer>1</integer>
+                <key>IOMatchLaunchStream</key><true/>
+            </dict>
+        </dict>
+    </dict>
+</dict>
+</plist>

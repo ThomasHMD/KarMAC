@@ -1,0 +1,25 @@
+@layer layout {
+  /* Le bouton de mise à jour prend la place de ce qui renseigne seulement (processeur, puis le nom « FM-1 » quand la
+     barre est pleine) : rien n'est poussé ni coupé. */
+  .barre .maj-bouton { display: grid; min-block-size: 1.875rem; padding-block: 0; font-size: var(--t-lab); line-height: 0.875rem; border-color: var(--fg2); }
+  .barre[data-maj] .cpu { display: none; }
+  @container barre (max-width: 112rem) { .barre[data-maj] .marque-titre { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); } }
+  @container barre (max-width: 82rem) {
+    .barre[data-maj] .led { display: none; }
+    .barre .maj-dispo { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); }
+    .barre .maj-bouton > span:first-child { inline-size: min-content; white-space: normal; }      /* « Karma » sur « 3.2 » */
+  }
+}
+
+@layer parts {
+  .maj-boite { inline-size: min(40rem, 100vw - 2rem); max-block-size: calc(100dvh - 2rem); padding: 1rem 1.25rem; background: var(--s1); color: var(--fg2); font-size: var(--t-val); border: 1px solid var(--fg3); border-radius: var(--r); box-shadow: 0 1rem 3rem #000; overscroll-behavior: contain; }
+  .maj-boite::backdrop { background: rgb(0 0 0 / 0.6); overflow: hidden; overscroll-behavior: contain; }
+  .maj-boite h1 { font-size: 1.25rem; color: var(--fg); }
+  .maj-boite h2 { margin-block: 0.875rem 0.25rem; font-size: var(--t-val); color: var(--fg); }
+  .maj-boite p { margin-block: 0.5rem 0; }
+  .maj-boite :is(ul, ol) { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.1875rem; }
+  .maj-message:empty { display: none; }
+  .maj-message { color: var(--warn); }
+  .maj-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.5rem; margin-block-start: 1rem; }
+  .maj-ignorer { margin-inline-end: auto; }
+}

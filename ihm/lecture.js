@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Lecture et Arrêt : le FM-1 fait foi (STAT, lu huit à seize fois par seconde), jamais ce que l'appli lui a demandé un jour.
+// Entre un clic et la réponse de la machine, c'est la demande qui s'affiche : un second clic rapide fait bien
+// l'inverse du premier. Un arrêt qui n'a pas pris est renvoyé, puis dit.
+// Le FM-1 n'écoute START et STOP que réglé sur USB : Synchro éteinte, elle est allumée pour l'ordre, puis rendue dès
+// que la machine est à l'arrêt.
+//   lecture.joue ; lecture.basculer() ; lecture.arreter() -> arrêté ? ; lecture.sur(fn) -> désabonnement
+import { CMD } from './karma.js';
+
+const DELAI = 700;                 // ms : START part 40 ms d'avance, STAT est lu toutes les 60 à 120 ms
+const RENVOIS = 2;
+const SYNC = 13;                   // global : 0 INT, 1 USB, 2 TRS
+const ATTENTE_SYNC = 1500;         // ms : l'appli écrit SYNC juste après avoir répondu à `tempo.synchro`
+const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function creerLecture({ karma, pont, dire }) {
+  let demande = null;              // {joue, renvois, minuterie} : demandé, pas encore constaté
+  const abonnes = new Set();
+  const prevenir = () => abonnes.forEach((f) => f());
+  const oublier = () => { clearTimeout(demande?.minuterie); demande = null; prevenir(); rendre(); };
+
+  let tempo = null;                // état du pont
+  let pretee = false;              // Synchro allumée d'ici, à rendre
+  let retour = Promise.resolve();  // Synchro en train d'être rendue
+  pont.sur('etat', (e) => { tempo = e.tempo; if (!tempo.synchro) pretee = false; });
+
+  // Allume ou éteint Synchro, et attend que la machine ait son réglage : écrire un projet entre-temps figerait l'autre.
+  async function synchro(oui) {
+    const voulu = oui ? 1 : tempo?.syncOrigine ?? null;           // null : la machine était déjà sur USB
+    await pont.appeler('tempo.synchro', { synchro: oui });
+    if (voulu === null) return;
+    const fin = performance.now() + ATTENTE_SYNC;
+    while (karma.etat.connecte && performance.now() < fin) {
+      const r = await karma.sysex(CMD.GET, [1, SYNC]);
+      if (r[2] + r[3] * 128 - 8192 === voulu) return;
+      await dodo(40);
+    }
+  }
+  function rendre() {
+    if (!pretee || demande || karma.etat.transport.joue) return;
+    pretee = false;
+    retour = synchro(false).catch(() => {});
+  }
+  karma.sur('change', ({ portee }) => { if (portee === 'transport' || portee === 'connexion') rendre(); });
+
+  async function envoyer(d) {
+    if (!karma.etat.connecte) throw new Error('Branche le FM-1.');
+    await retour;
+    if (tempo && !tempo.synchro) { try { await synchro(true); } finally { pretee = tempo.synchro; } }
+    if (demande !== d) return;     // un autre clic depuis
+    await pont.appeler('tempo.lecture', { joue: d.joue });
+    if (demande !== d) return;     // un autre clic depuis
+    d.minuterie = setTimeout(() => verifier(d), DELAI);
+  }
+  function verifier(d) {
+    if (demande !== d) return;
+    if (!karma.etat.connecte || karma.etat.transport.joue === d.joue) return oublier();
+    if (d.renvois < RENVOIS) {
+      d.renvois++;
+      // un départ en retard n'est pas redemandé (il repartirait du début) : on lui laisse le temps
+      if (d.joue) d.minuterie = setTimeout(() => verifier(d), DELAI);
+      else envoyer(d).catch(oublier);
+      return;
+    }
+    oublier();
+    dire(d.joue ? 'Le FM-1 n’a pas démarré. Appuie sur PLAY sur la machine.' : 'Le FM-1 joue encore. Appuie sur PLAY sur la machine pour l’arrêter.', 'erreur');
+  }
+
+  return {
+    get joue() { return demande ? demande.joue : karma.etat.transport.joue; },
+    async basculer() {
+      const d = { joue: !this.joue, renvois: 0, minuterie: 0 };
+      clearTimeout(demande?.minuterie);
+      demande = d;
+      prevenir();
+      try { await envoyer(d); } catch (erreur) {
+        if (demande === d) oublier();
+        dire(erreur.message, 'erreur');
+      }
+    },
+    // Pour ce qui ne se fait qu'à l'arrêt : arrête, attend que la machine le dise, rend false si elle joue encore.
+    async arreter() {
+      try {
+        if (this.joue) await this.basculer();
+        else if (!await karma.enLecture()) return true;
+        const fin = performance.now() + (RENVOIS + 2) * DELAI;
+        while (karma.etat.connecte && !this.joue && performance.now() < fin) {
+          if (!karma.etat.transport.joue && !await karma.enLecture()) {
+            if (demande && !demande.joue) oublier();
+            await retour;
+            return true;
+          }
+          await dodo(60);
+        }
+      } catch (erreur) { dire(karma.etat.connecte ? erreur.message : 'Branche le FM-1.', 'erreur'); }
+      return false;
+    },
+    sur(f) { abonnes.add(f); return () => abonnes.delete(f); },
+  };
+}

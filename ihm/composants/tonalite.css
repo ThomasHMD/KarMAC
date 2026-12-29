@@ -1,0 +1,66 @@
+@layer layout {
+  .tonalite-ici { display: inline-flex; min-inline-size: 0; }
+  .barre .tn-bouton { display: inline-flex; gap: 0.3125rem; align-items: center; min-inline-size: 0; border-color: var(--fg3); }
+  .tn-nom { color: var(--fg); font-weight: 600; white-space: nowrap; }
+  /* les pistes à part : le texte entier est toujours lu, et dit dans le menu */
+  .tn-apart { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); }
+  .tn-apart-court { color: var(--warn); font-size: var(--t-lab); white-space: nowrap; }
+  .tn-apart-court:empty { display: none; }
+  /* la place est là : en toutes lettres ; sinon « 2 à part » (jamais « +2 », qui se lit comme une transposition) */
+  @container barre (min-width: 112.01rem) {
+    .barre .tn-bouton:not(.tn-long) .tn-apart { position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; color: var(--warn); font-size: var(--t-lab); white-space: nowrap; }
+    .barre .tn-bouton:not(.tn-long) :is(.tn-apart:empty, .tn-apart-court) { display: none; }
+  }
+  @container barre (max-width: 112rem) { .barre .tn-bouton { font-size: var(--t-lab); padding-inline: 0.1875rem; } }
+
+  .tn-menu { position: fixed; inset: 2.75rem 0 auto; margin: 0 auto; box-sizing: border-box; inline-size: min(64rem, calc(100vw - 1rem)); max-inline-size: none; max-block-size: calc(100dvb - 3rem); padding: 0.75rem 1rem; background: var(--s1); color: var(--fg2); border: 1px solid var(--fg3); border-radius: 0.375rem; box-shadow: 0 1rem 3rem #000; overflow: auto; overscroll-behavior: contain; font-size: var(--t-val); white-space: normal; }
+  .tn-menu header { display: flex; align-items: center; gap: 0.75rem; margin-block-end: 0.5rem; }
+  .tn-menu header h2 { margin: 0; font-size: 1rem; color: var(--fg3); font-weight: 400; }
+  .tn-titre-nom { font-family: var(--titre); font-size: 1.75rem; color: var(--fg); -webkit-font-smoothing: none; }
+  .tn-fermer { margin-inline-start: auto; font-size: 1.125rem; }
+  .tn-debranche { margin: 0 0 0.5rem; color: var(--warn); }
+  .tn-debranche[hidden] { display: none; }
+  .tn-corps { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1.25rem; }
+  .tn-col { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+  .tn-col section { display: flex; flex-direction: column; gap: 0.375rem; }
+  .tn-col section:not([hidden]) ~ section { margin-block-start: 0.5rem; padding-block-start: 0.5rem; border-block-start: 1px solid var(--line); }
+  .tn-menu h3 { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--fg); }
+  .tn-menu h4 { margin: 0; font-size: var(--t-lab); font-weight: 400; color: var(--fg3); }
+  .tn-menu p { margin: 0; line-height: 1.35; text-wrap: pretty; }
+
+  /* un piano : sept blanches, cinq noires posées sur la jointure. --rang : la blanche (ou celle qu'elle suit) */
+  .tn-piano { --larg: calc(100% / 7); position: relative; block-size: 7.5rem; }
+  .tn-touche { position: absolute; inset-block-start: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.0625rem; padding: 0 0 0.3125rem; border: 1px solid var(--bg); border-radius: 0 0 0.3125rem 0.3125rem; cursor: pointer; font-family: var(--texte); }
+  .tn-touche.blanche { inset-inline-start: calc(var(--rang) * var(--larg)); inline-size: var(--larg); block-size: 100%; background: #e9e9ee; color: #111; }
+  .tn-touche.noire { inset-inline-start: calc(var(--rang) * var(--larg) - var(--larg) * 0.36); inline-size: calc(var(--larg) * 0.72); block-size: 62%; background: #1c1c22; color: #f2f2f2; border-color: var(--fg3); z-index: 1; }
+  .tn-touche b { font-size: 1.125rem; line-height: 1.1; }
+  .tn-touche.noire b { font-size: var(--t-lab); max-inline-size: 3ch; text-align: center; line-height: 1.15; }
+  .tn-touche small { font-size: var(--t-min); opacity: 0.75; }
+  /* dans la gamme : un point ; la tonique : le fond bleu et un trait */
+  .tn-touche.dans::before { content: ""; inline-size: 0.625rem; block-size: 0.625rem; border-radius: 50%; background: var(--t1); margin-block-end: 0.1875rem; }
+  .tn-touche[aria-pressed="true"] { background: var(--t1); color: #000; box-shadow: inset 0 -0.375rem 0 #000; }
+  .tn-touche[aria-pressed="true"]::before { content: "●"; background: none; inline-size: auto; block-size: auto; font-size: var(--t-lab); }
+  .tn-touche:disabled { opacity: 0.45; cursor: default; }
+  .tn-touche:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; z-index: 2; }
+
+  .tn-rangee { display: flex; flex-direction: column; gap: 0.125rem; }
+  .tn-liste { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+  .tn-gamme[aria-pressed="true"], .tn-jeu-choix[aria-pressed="true"] { background: var(--t1); border-color: var(--t1); color: #000; font-weight: 600; }
+  .tn-menu .btn { min-block-size: 1.875rem; padding-inline: 0.625rem; white-space: nowrap; }
+  .tn-menu .btn.mini { min-block-size: 1.5rem; }
+  .tn-phrase { margin-block-start: 0.375rem; color: var(--fg); min-block-size: 2.7em; }
+  .tn-aparts:empty, .tn-hors:empty, .tn-selon:empty { display: none; }
+  .tn-pistes[hidden] { display: none; }
+  .tn-a-part { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; color: var(--warn); }
+  .tn-a-part span { min-inline-size: 0; }
+  .tn-a-part .btn { flex: none; }
+  .tn-hors { color: var(--fg); }
+  .tn-transpo { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1875rem; margin-block-start: 0.25rem; }
+  .tn-menu .tn-transposer { font-weight: 600; white-space: normal; }
+  .tn-ecart, .tn-note { color: var(--fg3); font-size: var(--t-lab); }
+  .tn-jeu { display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; }
+
+  /* sur le clavier de l'écran : un point pour les notes de la gamme, un carré pour la tonique */
+  .cl-touche.cl-gamme::after, .cl-touche.cl-tonique::after { content: ""; position: absolute; inset-inline: 0; inset-block-end: 1.125rem; margin-inline: auto; inline-size: 0.375rem; block-size: 0.375rem; border-radius: 50%; background: var(--t1); pointer-events: none; }
+  .cl-touche.cl-tonique::after { inline-size: 0.625rem; block-size: 0.625rem; border-radius: 1px; box-shadow: 0 0 0 1px #000; }
+}
