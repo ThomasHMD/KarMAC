@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Lecture et Arrêt : le FM-1 fait foi (STAT, lu huit à seize fois par seconde), jamais ce que l'appli lui a demandé un jour.
 // Entre un clic et la réponse de la machine, c'est la demande qui s'affiche : un second clic rapide fait bien
-// l'inverse du premier. Un arrêt qui n'a pas pris est renvoyé, puis dit.
+// l'inverse du premier. Un arrêt qui n'a pas pris est renvoyé, puis dit ; un départ ne l'est jamais. Une réponse perdue ne
+// prouve rien : c'est encore l'état du FM-1 qui dit si l'ordre a pris.
 // Le FM-1 n'écoute START et STOP que réglé sur USB : Synchro éteinte, elle est allumée pour l'ordre, puis rendue dès
 // que la machine est à l'arrêt.
 // Les boutons de la fenêtre « Chanson » pressent la touche PLAY du FM-1, qui arrête lui-même une chanson à sa fin. Synchro
@@ -46,7 +47,17 @@ export function creerLecture({ karma, pont, dire }) {
     pretee = false;
     retour = synchro(false).catch(() => {});
   }
-  karma.sur('change', ({ portee }) => { if (portee === 'transport' || portee === 'connexion') rendre(); });
+  let jouait = karma.etat.transport.joue;
+  karma.sur('change', ({ portee }) => {
+    if (portee !== 'transport' && portee !== 'connexion') return;
+    const { joue } = karma.etat.transport;
+    if (joue && demande) demande.vu = true;
+    // Arrêtée, sur le FM-1 aussi : la lecture suivante ne s'arrête pas à la fin de celle-ci. Sauf si cet arrêt date d'avant
+    // le départ qu'on attend encore.
+    if (jouait && !joue && !(demande?.joue && !demande.vu)) { fin = 0; clearTimeout(minuterieFin); }
+    jouait = joue;
+    rendre();
+  });
 
   // L'horloge du Mac annonce chaque temps à l'avance : l'arrêt se cale sur elle, tempo changé en route compris.
   pont.sur('horloge', (e) => {
@@ -61,7 +72,7 @@ export function creerLecture({ karma, pont, dire }) {
     if (!karma.etat.connecte) throw new Error('Branche le FM-1.');
     await retour;
     fin = 0;
-    if ((d.touche || !d.joue) && !tempo?.synchro && await karma.appuyerPlay(d.joue)) {
+    if ((d.touche || !d.joue) && !tempo?.synchro && await karma.appuyerPlay(d.joue) !== false) {
       if (demande === d) d.minuterie = setTimeout(() => verifier(d), DELAI);
       return;
     }
@@ -72,14 +83,19 @@ export function creerLecture({ karma, pont, dire }) {
     if (demande !== d) return;     // un autre clic depuis
     d.minuterie = setTimeout(() => verifier(d), DELAI);
   }
+  function rater(d, erreur) {
+    if (demande === d) oublier();
+    dire(erreur.message, 'erreur');
+  }
   function verifier(d) {
     if (demande !== d) return;
-    if (!karma.etat.connecte || karma.etat.transport.joue === d.joue) return oublier();
+    if (!karma.etat.connecte) return rater(d, new Error('Branche le FM-1.'));
+    if (karma.etat.transport.joue === d.joue) return oublier();
     if (d.renvois < RENVOIS) {
       d.renvois++;
       // un départ en retard n'est pas redemandé (il repartirait du début) : on lui laisse le temps
       if (d.joue) d.minuterie = setTimeout(() => verifier(d), DELAI);
-      else envoyer(d).catch(oublier);
+      else envoyer(d).catch((erreur) => rater(d, erreur));
       return;
     }
     oublier();
@@ -95,10 +111,7 @@ export function creerLecture({ karma, pont, dire }) {
       clearTimeout(demande?.minuterie);
       demande = d;
       prevenir();
-      try { await envoyer(d); } catch (erreur) {
-        if (demande === d) oublier();
-        dire(erreur.message, 'erreur');
-      }
+      try { await envoyer(d); } catch (erreur) { rater(d, erreur); }
     },
     // Pour ce qui ne se fait qu'à l'arrêt : arrête, attend que la machine le dise, rend false si elle joue encore.
     async arreter() {
@@ -110,7 +123,7 @@ export function creerLecture({ karma, pont, dire }) {
           while (karma.etat.connecte && !this.joue && !demande && performance.now() < vu) await dodo(60);
         }
         if (this.joue) await this.basculer();
-        const fin = performance.now() + (RENVOIS + 2) * DELAI;
+        const fin = performance.now() + 2 * (RENVOIS + 1) * DELAI;      // chaque renvoi peut attendre une réponse perdue
         while (karma.etat.connecte && !this.joue && performance.now() < fin) {
           if (!karma.etat.transport.joue && !await karma.enLecture()) {
             if (demande && !demande.joue) oublier();

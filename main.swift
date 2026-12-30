@@ -528,7 +528,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }
         // Sans réponse de la machine, on sort quand même : l'origine de SYNC reste notée pour la prochaine fois.
-        midi.suivre(false) { _ in fin() }
+        midi.suivre(false, eteinte: synchro) { _ in fin() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 4) { fin() }
         return .terminateLater
     }
@@ -814,13 +814,13 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fmMidi = midi.brancher(clavier: capture || choisi == "-" ? nil : choisi.isEmpty ? clavierAuto : choisi, fmNom: nomFm)
         appliquerTempo()
     }
-    func appliquerTempo() {
+    func appliquerTempo(eteinte: Bool = false) {
         if nettoyage { return }          // en train de quitter : ne pas reposer ce qu'on rend
         let oui = synchro && fmMidi
         if !oui { joue = false }
         // Synchro éteinte : le MiniLab garde l'horloge, au tempo du FM-1 (en Ext, son arpégiateur se tait sans elle).
         midi.horloge(oui || (!dev && !capture && midi.clavierSuitSeul), clavierSeul: !oui)
-        if fmMidi && !capture { midi.suivre(oui) }
+        if fmMidi && !capture { midi.suivre(oui, eteinte: eteinte) }
         publier()
     }
     func afficherBpm(_ b: Int) { bpm = b; midi.tempo(Double(b)); publier() }
@@ -859,7 +859,9 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 reglages.set(midi.clavierDirect, forKey: "clavierDirect"); publier(); oui()
             case "tempo.synchro":
                 guard let s = a["synchro"] as? Bool else { throw Panne(message: "synchro manquante") }
-                reglages.set(s, forKey: "synchro"); if joue { midi.transport(false); joue = false }; appliquerTempo(); oui()
+                let avant = synchro
+                if s && !avant { midi.reprendreTempo() }
+                reglages.set(s, forKey: "synchro"); if joue { midi.transport(false); joue = false }; appliquerTempo(eteinte: avant && !s); oui()
             case "tempo.reposer":                      // après une restauration des réglages de la machine
                 guard fmMidi else { throw Panne(message: "FM-1 non branché") }
                 midi.suivre(synchro, reposer: true) { ok in

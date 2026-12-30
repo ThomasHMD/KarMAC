@@ -6,7 +6,7 @@
     <key>CFBundleDisplayName</key><string>KarMAC - FM1</string>
     <key>CFBundleIdentifier</key><string>local.fm1-relais</string>
     <key>CFBundleVersion</key><string>5</string>
-    <key>CFBundleShortVersionString</key><string>2.3.1</string>
+    <key>CFBundleShortVersionString</key><string>2.3.2</string>
     <key>CFBundleExecutable</key><string>FM-1</string>
     <key>CFBundleIconFile</key><string>FM-1</string>
     <key>CFBundlePackageType</key><string>APPL</string>

@@ -12,6 +12,7 @@ final class FauxFM {
     private var trame = [UInt8]()
     private let verrou = NSRecursiveLock()
     var sync = 0, bpm = 94
+    var bpmAuStart: Int?                                           // comme KARMA : START ramène le tempo de l'horloge d'avant
     /// Réponses à la place des réponses d'usage (chacune commence par la commande). [] : la trame est jetée.
     var autrement: ((UInt8, [UInt8]) -> [[UInt8]]?)?
     var journal: (String) -> Void = { _ in }
@@ -44,6 +45,7 @@ final class FauxFM {
             if type == 2 || (type == 1 && (st == 0xFA || st == 0xFC)) {
                 let m = type == 2 ? String(format: "%02X %d %d", st, w >> 8 & 0x7F, w & 0x7F) : String(format: "%02X", st)
                 messages.append(m); journal(m)
+                if m == "FA", let b = bpmAuStart { bpm = b }
             } else if type == 3 && i + 1 < mots.count {
                 let q = mots[i + 1], etat = w >> 20 & 0xF
                 if etat <= 1 { trame = [] }
@@ -208,9 +210,20 @@ func essaiTempo() -> Int32 {
     RunLoop.main.run(until: Date().addingTimeInterval(8))
     let pendant = m.lireBpm()
     m.horloge(false); m.suivre(false, attendre: true); usleep(600_000); m.ecrireBpm(avant)
+    // Une chanson d'un autre tempo ouverte Synchro décochée, puis Synchro cochée : le Mac prend son tempo, il n'impose pas
+    // `cible`, qu'il donnait jusque-là. Puis décochée : le FM-1 le garde.
+    let autre = avant < 230 ? avant + 9 : avant - 9
+    m.ecrireBpm(autre)
+    m.bpmLu = { m.tempo(Double($0)) }
+    m.reprendreTempo(); m.horloge(true); m.suivre(true, attendre: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(9))
+    let tenu = m.lireBpm()
+    m.horloge(false); m.suivre(false, eteinte: true, attendre: true); usleep(300_000)
+    let rendu = m.lireBpm()
+    m.ecrireBpm(avant)
     let apres = m.lireBpm()
-    let ok = pendant == cible && apres == avant && m.lireSync() == syncAvant
-    print("tempo du FM-1 : avant \(avant), envoyé \(cible), lu \(pendant ?? -1), remis \(apres ?? -1) | SYNC avant \(syncAvant ?? -1), après \(m.lireSync() ?? -1) | \(ok ? "OK" : "ÉCHEC")")
+    let ok = pendant == cible && tenu == autre && rendu == autre && apres == avant && m.lireSync() == syncAvant
+    print("tempo du FM-1 : avant \(avant), envoyé \(cible), lu \(pendant ?? -1) | Synchro rallumée sur \(autre) : tenu \(tenu ?? -1), éteinte \(rendu ?? -1) | remis \(apres ?? -1) | SYNC avant \(syncAvant ?? -1), après \(m.lireSync() ?? -1) | \(ok ? "OK" : "ÉCHEC")")
     return ok ? 0 : 1
 }
 
@@ -380,14 +393,64 @@ func essaiSync() -> Int32 {
     if luLent != 94 || f.impulsions < 24 || f.bpm != 94 { rates.append("tempo lu ensuite : \(luLent), \(f.impulsions) impulsions") }
     lente.horloge(false); lente.suivre(false); tourner(0.3); f.oublier()
 
-    // Un projet remplacé ne pousse que « tout relire » (26) : le tempo est alors relu.
+    // Un projet remplacé ne pousse que « tout relire » (24) : le tempo est alors relu.
     var suivi: Int?
     m.bpmChange = { suivi = $0 }
     _ = m.lireBpm(); tourner(0.1); suivi = nil; f.bpm = 77
-    f.autrement = { cmd, _ in cmd == 25 ? [[26, 0, 0, 0], [25, 0]] : nil }
+    f.autrement = { cmd, _ in cmd == 25 ? [[24, 0, 0, 0], [25, 0]] : nil }
     _ = m.demande(25, []); tourner(0.3); f.autrement = nil
     total += 1
     if suivi != 77 { rates.append("tempo après un chargement : \(suivi.map(String.init) ?? "rien")") }
+
+    // La même, l'annonce perdue : relu quand même après ce que l'écran remplace, et seulement là.
+    for (quoi, cmd, a, n) in [("boucle chargée", UInt8(9), [UInt8](arrayLiteral: 0, 2), 81), ("place SONG ouverte", 95, [1, 1], 82), ("ta boucle écrite", 36, [2, 0], 83)] {
+        suivi = nil; f.bpm = n
+        f.autrement = { c, x in c == 95 || c == 9 ? [[c, x[0], x[1], 0]] : nil }
+        _ = m.demande(cmd, a); tourner(0.3); f.autrement = nil
+        total += 1
+        if suivi != n { rates.append("\(quoi), sans annonce : tempo \(suivi.map(String.init) ?? "pas relu")") }
+    }
+
+    // Synchro rallumée après une autre chanson : le Mac part du tempo de celle-ci. Éteinte : elle garde le tempo du Mac.
+    let rallume = neuf()
+    var lus = [Int]()
+    rallume.bpmLu = { lus.append($0); rallume.tempo(Double($0)) }
+    f.sync = 0; f.bpm = 100
+    faire(rallume, true); tourner(0.1); faire(rallume, false); f.bpm = 95; f.oublier()
+    rallume.reprendreTempo(); faire(rallume, true); tourner(0.1)
+    total += 1
+    if lus != [100, 95] { rates.append("Synchro rallumée : tempos lus \(lus) au lieu de [100, 95]") }
+    f.bpm = 100; f.oublier()                                       // le tempo d'avant, repris par KARMA au START
+    var montres = [Int]()
+    rallume.bpmChange = { montres.append($0) }
+    rallume.suivre(false, eteinte: true); tourner(0.4)
+    total += 1
+    if montres.contains(100) { rates.append("Synchro éteinte : l'écran passe par le tempo d'avant, \(montres)") }
+    total += 1
+    if f.bpm != 95 || f.sync != 0 { rates.append("Synchro éteinte : tempo \(f.bpm) au lieu de 95, SYNC \(f.sync)") }
+    f.oublier(); f.bpm = 77; faire(rallume, false)
+    total += 1
+    if f.bpm != 77 || !f.ecrits().isEmpty { rates.append("Synchro déjà éteinte : le tempo du FM-1 a été touché") }
+    // START : le tempo d'avant revient, celui du Mac est remis aussitôt.
+    faire(rallume, false); f.bpm = 95; f.bpmAuStart = 100
+    rallume.reprendreTempo(); rallume.horloge(true); faire(rallume, true); rallume.transport(true); tourner(0.8)
+    total += 1
+    if f.bpm != 95 || !f.recus().contains("FA") { rates.append("après START : tempo \(f.bpm) au lieu de 95, \(f.recus())") }
+    f.bpmAuStart = nil; rallume.transport(false); rallume.horloge(false); faire(rallume, false); f.oublier()
+    // Éteinte avant d'avoir lu le tempo : rien à rendre.
+    let vite = neuf()
+    f.bpm = 88; vite.reprendreTempo(); vite.suivre(true); vite.suivre(false, eteinte: true); tourner(0.4)
+    total += 1
+    if f.bpm != 88 { rates.append("allumée puis éteinte aussitôt : tempo \(f.bpm) au lieu de 88") }
+    // Tempo illisible en rallumant : l'ancien tempo du Mac n'est jamais écrit à la place.
+    faire(rallume, false); f.bpm = 91
+    var muets = 3
+    f.autrement = { c, x in if muets > 0 && c == 2 && x == [1, 0] { muets -= 1; return [] }; return nil }
+    rallume.reprendreTempo(); rallume.suivre(false, eteinte: true); tourner(1.6)
+    f.autrement = nil
+    total += 1
+    if f.bpm != 91 || muets != 0 { rates.append("tempo illisible : \(f.bpm) écrit sur 91 (\(muets))") }
+    f.sync = 0; memoire.removeObject(forKey: "syncOrigine"); f.oublier(); m.brancher(clavier: nil, fmNom: f.nom); tourner(0.2)
 
     // STOP envoyé avant de couper l'horloge.
     m.horloge(true); m.transport(true); tourner(0.3); f.oublier()

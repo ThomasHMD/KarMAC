@@ -713,6 +713,280 @@ const PARTIES = {
     await b.page.fermer();
   },
 
+  /* ---- SONG 2 chargée sur le FM-1 au moment où l'appli finit de garder SONG 1, puis retouchée aussitôt ---- */
+  async justeApres(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('ACD', { bpm: 95, graine: 2 })];
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+    await b.ouvrir();
+    await b.page.clic('.mx-fermer');
+    await b.retoucher(3);
+    const un = await b.page.eval(() => window.essai.enCours());
+    await b.page.jusqua(() => window.essai.trames.some(([c, op]) => c === 95 && op === 2), 15000);
+    await b.surLeFm1([[95, [1, 1]]]);
+    await attendre(900);
+    for (let n = 0; n < 5; n++) { await b.surLeFm1([[30, [0, n, 1, 45 + n, 0, 0, 0, 0, 0, 99, 0, 0, 0]]]); await attendre(700); }
+    await attendre(9000); await b.repos();
+    const la = await b.etat();
+    ok(la.places[0] === un && la.mac['Démo'] === un, `SONG 1 garde sa chanson, son fichier aussi (${await b.message()})`);
+    ok(la.places[1] === la.enCours && la.mac.Lune === la.enCours && la.enCours !== await e(y), 'les retouches vont dans SONG 2');
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
+  /* ---- le FM-1 change entre la photo de l'appli et son SAVE ---- */
+  async pendantSave(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('ACD', { bpm: 95, graine: 2 })];
+    const glisser = (b, trames) => b.page.eval((l) => {
+      const { jumeau } = window.fm1.ctx.pont; const suite = jumeau.sysex; let fait = false;
+      jumeau.sysex = async (c, a = []) => {
+        if (!fait && c === 95 && a[0] === 2) { fait = true; for (const [d, args] of l) { await suite(d, args); await jumeau.avancer(4); } }
+        return suite(c, a);
+      };
+    }, trames);
+    for (const fenetre of [true, false]) {
+      const cas = fenetre ? 'fenêtre ouverte' : 'fenêtre fermée';
+      // une note de plus : la place la porte, et la suite se garde encore toute seule
+      let b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: enFichier('Démo', x) }));
+      await b.ouvrir();
+      if (!fenetre) await b.page.clic('.mx-fermer');
+      await glisser(b, [[30, [0, 7, 1, 52, 0, 0, 0, 0, 0, 99, 0, 0, 0]]]);
+      await b.retoucher(3); await b.page.jusqua(() => window.essai.trames.some(([c, op]) => c === 95 && op === 2), 15000);
+      await attendre(600); await b.retoucher(11);
+      await attendre(11000); await b.repos();
+      let la = await b.etat();
+      ok(la.places[0] === la.enCours && la.mac['Démo'] === la.enCours, `${cas}, une note pendant SAVE : tout finit dans SONG 1 et sur le Mac (${await b.message()})`);
+      if (!fenetre) await b.ouvrir();
+      ok((await b.cartes())[0].quoi === 'Ouverte', `${cas} : et SONG 1 reste ouverte (${JSON.stringify(await b.cartes())})`);
+      ok(!b.page.erreurs.length, `${cas} : aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+      // SONG 2 chargée à cet instant : SAVE la mettrait dans SONG 1
+      b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: enFichier('Démo', x) }));
+      await b.ouvrir();
+      if (!fenetre) await b.page.clic('.mx-fermer');
+      await glisser(b, [[95, [1, 1]]]);
+      await b.retoucher(3);
+      const un = await b.page.eval(() => window.essai.enCours());
+      await b.page.jusqua(() => window.essai.trames.some(([c, op]) => c === 95 && op === 2), 15000);
+      await attendre(11000); await b.repos();
+      la = await b.etat();
+      ok(la.places[0] === un && la.mac['Démo'] === un && la.places[1] === await e(y) && la.enCours === await e(y), `${cas}, SONG 2 chargée pendant SAVE : chacune dans sa place (${await b.message()})`);
+      if (!fenetre) await b.ouvrir();
+      ok((await b.cartes())[1].quoi === 'Ouverte', `${cas} : SONG 2 est ouverte (${JSON.stringify(await b.cartes())})`);
+      ok(!b.page.erreurs.length, `${cas} : aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+    }
+  },
+
+  /* ---- Synchro cochée : une chanson chargée sur le FM-1 garde son tempo ---- */
+  async tempoCharge(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('ACD', { bpm: 95, graine: 2 })];
+    for (const fenetre of [true, false]) {
+      const cas = fenetre ? 'fenêtre ouverte' : 'fenêtre fermée';
+      const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+      await b.ouvrir();
+      await b.page.eval(async () => { const { appeler } = window.fm1.ctx.pont; await appeler('tempo.bpm', { bpm: 100 }); await appeler('tempo.synchro', { synchro: true }); });
+      await attendre(1500); await b.repos();
+      if (!fenetre) await b.page.clic('.mx-fermer');
+      const avant = await b.etat();
+      await b.trames();
+      const horloge = [3, [1, 0, (100 + 8192) & 127, (100 + 8192) >> 7]];        // l'horloge du Mac : la machine passe à 100
+      await b.surLeFm1([[95, [1, 1]], horloge]);
+      await attendre(9000); await b.repos();
+      let la = await b.etat();
+      ok(egal(la.places, avant.places) && egal(la.mac, avant.mac), `${cas} : SONG 2 et son fichier restent à 95 (${await b.message()})`);
+      const bpm = () => b.page.eval(() => new Promise((f) => { window.fm1.ctx.pont.sur('etat', (x) => f(x.tempo.bpm)); window.fm1.ctx.pont.appeler('etat').catch(() => {}); setTimeout(() => f(null), 1000); }));
+      ok(await bpm() === 95, `${cas} : le Mac prend son tempo (${await bpm()})`);
+      // ce tempo changé sur le Mac, exprès : il est gardé
+      await b.page.eval(() => window.fm1.ctx.pont.appeler('tempo.bpm', { bpm: 110 }));
+      await b.retoucher(5); await attendre(9000); await b.repos();
+      la = await b.etat();
+      ok(la.places[1] === la.enCours && la.places[1] !== avant.places[1] && await bpm() === 110, `${cas} : changé sur le Mac, il est gardé dans SONG 2 (${[la.places[1] === la.enCours, la.places[1] !== avant.places[1], await bpm()]})`);
+      ok(la.places[0] === avant.places[0], `${cas} : SONG 1 n’a pas bougé`);
+      // le FM-1 reste à un autre tempo (horloge pas encore prise) : une seule écriture, au tempo du Mac
+      const setBpm = (v) => [3, [1, 0, (v + 8192) & 127, (v + 8192) >> 7]];
+      await b.page.eval(() => window.fm1.ctx.pont.appeler('tempo.bpm', { bpm: 130 }));
+      await b.surLeFm1([setBpm(120)]);
+      await b.trames();
+      await b.retoucher(8); await attendre(14000); await b.repos();
+      const fois = (await b.trames()).filter(([c, op]) => (c === 95 && op === 2) || (c === 36 && op === 2)).length;
+      const tempos = await b.page.eval(async () => { const { ctx } = window.fm1; const { lirePlace } = await import('/places.js'); const { tempoDe } = await import('/morceaux.js'); return tempoDe((await lirePlace(ctx.karma, 1)).boucle.objet); });
+      ok(fois === 1 && tempos === 130, `${cas} : FM-1 pas encore au tempo du Mac : une écriture, au bon tempo (${fois}, ${tempos})`);
+      // changé sur le Mac pendant la lecture : l'arrêt ne le ramène pas
+      await b.surLeFm1([setBpm(130)]);
+      await b.page.eval(() => window.fm1.ctx.pont.appeler('tempo.lecture', { joue: true }));
+      await attendre(1200);
+      await b.page.eval(() => window.fm1.ctx.pont.appeler('tempo.bpm', { bpm: 140 }));
+      await attendre(1200);
+      await b.page.eval(() => window.fm1.ctx.lecture.arreter());
+      await attendre(6000); await b.repos();
+      ok(await bpm() === 140, `${cas} : tempo changé en jouant, gardé à l’arrêt (${await bpm()})`);
+      ok(!b.page.erreurs.length, `${cas} : aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+    }
+  },
+
+  /* ---- générateurs et sens de lecture : ceux du FM-1, jamais ceux d'une autre chanson ---- */
+  async generateurs(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('ACD', { bpm: 95, graine: 2 })];
+    const GEN = 83;
+    const poserGen = (b, piste, v) => b.page.eval(async ([p, id, w]) => {
+      const { jumeau } = window.fm1.ctx.pont; const [la] = await jumeau.sysex(window.essaiTrack, []);
+      await jumeau.sysex(window.essaiTrack, [p]); await jumeau.avancer(4);
+      await jumeau.sysex(3, [1, id, (w + 8192) & 127, (w + 8192) >> 7]); await jumeau.avancer(4);
+      await jumeau.sysex(window.essaiTrack, [la]); await jumeau.avancer(4);
+    }, [piste, GEN, v]);
+    const garde = (b, titre) => b.page.eval(async (t) => {
+      const l = await window.fm1.ctx.pont.appeler('fichiers.lister');
+      const f = l.find((z) => z.type === 'chanson' && z.titre === t);
+      return f ? (await window.fm1.ctx.pont.appeler('fichiers.lire', { nom: f.nom })).boucle.globaux.pistes.map((p) => p[83]) : null;
+    }, titre);
+    const pret = async (etat) => { const b = await banc(etat); await b.page.eval(async () => { window.essaiTrack = (await import('/karma.js')).CMD.TRACK; }); return b; };
+    // allumé sur la piste 3 avant que l'appli n'arrive, jamais choisie depuis ; la chanson n'a pas de fichier
+    let b = await pret(await machine(SONGS, { enCours: x, places: [x, null, null], fichiers: {} }));
+    await attendre(4000); await b.repos();
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+    await poserGen(b, 2, 1);
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+    await b.page.jusqua(() => window.fm1.ctx.karma.etat.pret, 30000);
+    await b.ouvrir();
+    const choisie = await b.page.eval(() => window.fm1.ctx.karma.etat.selection);
+    await b.retoucher(5); await attendre(8000); await b.repos();
+    const titre = Object.keys((await b.etat()).mac)[0];
+    let lus = await garde(b, titre);
+    ok(egal(lus, [0, 0, 1, 0]) || egal(lus?.slice(0, 3), [0, 0, 1]), `première copie : le générateur de la piste 3 est noté allumé (${titre}, ${JSON.stringify(lus)})`);
+    ok(await b.page.eval(() => window.fm1.ctx.karma.etat.selection) === choisie, 'et la piste choisie est la même qu’avant');
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+    // éteint puis rallumé avec une autre chanson : ses générateurs à elle, ceux de son fichier
+    b = await pret(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+    await b.ouvrir();
+    await b.page.eval(async () => { const { karma } = window.fm1.ctx; const main = () => new Promise((f) => { setTimeout(f, 500); });      // le temps d'une main
+      await karma.choisirPiste(2); await main(); while (karma.etat.globauxDe !== 2) await main(); await karma.reglerGlobal(83, 1); await karma.vider(); await main(); await karma.choisirPiste(0); });
+    await attendre(8000); await b.repos();
+    lus = await garde(b, 'Démo');
+    ok(lus?.[2] === 1, `allumé depuis l’appli : noté dans la chanson ouverte (${JSON.stringify(lus)})`);
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+    await poserGen(b, 2, 0);
+    await b.surLeFm1([[95, [1, 1]]]);
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+    await b.page.jusqua(() => window.fm1.ctx.karma.etat.pret, 30000);
+    await attendre(4000); await b.repos();
+    await b.retoucher(5); await attendre(8000); await b.repos();
+    const la = await b.etat();
+    lus = await garde(b, 'Lune');
+    ok(la.mac.Lune === la.enCours && lus?.[2] === 0, `rebranché avec SONG 2 : le générateur de l’autre chanson n’y va pas (${JSON.stringify(lus)})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
+  /* ---- Lecture : le mode du moment, et jamais un ordre qui n'est pas passé ---- */
+  async lancer(ok) {
+    const x = chanson('AB', { ordre: 'AB', bpm: 240, graine: 1, mesures: 1 });
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, null, null], fichiers: enFichier('Démo', x) }));
+    await b.ouvrir();
+    await b.page.clic('.mx-fermer');
+    const joue = () => b.page.eval(async () => (await window.fm1.ctx.karma.enLecture()));
+    const synchro = () => b.page.eval(() => [...document.querySelectorAll('button')].find((z) => z.matches('.bascule') && z.textContent === 'Synchro').getAttribute('aria-pressed'));
+    await b.surLeFm1([[95, [3, 1]]]);                 // SONG MODE, choisi sur la machine à l'arrêt, fenêtre fermée
+    await b.page.clic('.btn.lecture');
+    await b.page.jusqua(() => window.essai.joue, 5000).catch(() => {});
+    ok(await joue() && await synchro() === 'false', 'SONG MODE choisi sur la machine : elle joue seule, sans l’horloge du Mac');
+    const t0 = Date.now();
+    while (await joue() && Date.now() - t0 < 12000) await attendre(60);
+    ok(Date.now() - t0 < 6000, `et la chanson s’arrête à sa fin (${Date.now() - t0} ms)`);
+    await attendre(1200);
+    await b.surLeFm1([[95, [3, 0]]]);                 // retour en LOOP MODE
+    await b.page.clic('.btn.lecture');
+    await b.page.jusqua(() => window.essai.joue, 5000).catch(() => {});
+    await attendre(4000);
+    ok(await joue() && await b.page.eval(() => window.fm1.ctx.karma.etat.modeChanson) === false, 'LOOP MODE choisi sur la machine : ta boucle tourne');
+    await b.page.clic('.btn.lecture');
+    await b.page.jusqua(() => !window.essai.joue, 5000).catch(() => {});
+    await attendre(1500);
+    // deux clics de suite : rien ne reste en lecture
+    await b.page.eval(() => { const l = document.querySelector('.btn.lecture'); l.click(); l.click(); });
+    await attendre(2500);
+    ok(!await joue(), 'deux clics coup sur coup : à l’arrêt');
+    // l'ordre ne passe pas : ni le bouton de la fenêtre, ni celui de la barre ne jouent l'ancien
+    await b.ouvrir();
+    await b.surLeFm1([[95, [3, 1]]]);
+    await b.page.eval(() => {
+      const { jumeau } = window.fm1.ctx.pont; const suite = jumeau.sysex;
+      window.essai.ordreRefuse = true;
+      jumeau.sysex = (c, a = []) => (window.essai.ordreRefuse && c === 36 && a[0] === 0 && a[1] === 1 ? Promise.reject(new Error('Le FM-1 ne répond pas.')) : suite(c, a));
+    });
+    await b.page.clic('.ch-ajouts button');
+    const partie = () => b.page.jusqua(() => window.essai.joue, 2500).then(() => true, () => false);      // elle dure deux secondes
+    await b.page.clic('[data-quoi="chanson"]');
+    ok(!await partie() && /ordre/.test(await b.message()), `▶ Toute la chanson : rien ne part, et c’est dit (${await b.message()})`);
+    await b.page.clic('.btn.lecture');
+    ok(!await partie(), 'Lecture : pareil');
+    await b.ouvrir();
+    await b.page.clic('[data-quoi="boucle"]');
+    await b.page.jusqua(() => window.essai.joue, 5000).catch(() => {});
+    ok(await joue(), '▶ Ta boucle, elle, joue : l’ordre ne la concerne pas');
+    await b.page.clic('[data-quoi="boucle"]');
+    await b.page.jusqua(() => !window.essai.joue, 5000).catch(() => {});
+    await b.page.eval(() => { window.essai.ordreRefuse = false; });
+    await attendre(1500);
+    await b.page.clic('[data-quoi="chanson"]');
+    await b.page.jusqua(() => window.essai.joue, 5000).catch(() => {});
+    ok(await joue(), 'l’ordre passé, la chanson part');
+    await b.page.eval(() => window.fm1.ctx.lecture.arreter());
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
+  /* ---- un nom qui se tape quand la garde finit ---- */
+  async frappe(ok) {
+    const x = chanson('AB', { graine: 1 });
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, null, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', chanson('ACD', { graine: 5 })) } }));
+    const taper = async (texte) => { for (const l of texte) { await b.page.eval((z) => document.execCommand('insertText', false, z), l); await attendre(20); } };
+    await b.ouvrir();
+    await b.clicPlace(3);                              // une nouvelle chanson, sans fichier
+    await b.retoucher(4);
+    await b.page.clic('.pl-nommer'); await attendre(300);
+    await taper('Ma cha');
+    await b.page.jusqua(async () => Object.keys(await window.essai.mac()).length > 2, 15000).catch(() => {});
+    await attendre(1500);
+    await taper('nson');
+    await b.page.frapper('Enter', { texte: '\r' });
+    await attendre(1500); await b.repos();
+    let la = await b.etat();
+    ok('Ma chanson' in la.mac && Object.keys(la.mac).length === 3 && (await b.cartes())[2].nom === 'Ma chanson', `le nom tapé pendant la première garde est entier (${Object.keys(la.mac)}, ${JSON.stringify((await b.cartes())[2])})`);
+    // Échap : le nom d'avant
+    await b.page.clic('.pl-nommer'); await attendre(300);
+    await taper('Zut');
+    await b.page.frapper('Escape');
+    await attendre(500);
+    ok((await b.cartes())[2].nom === 'Ma chanson' && await b.page.eval(() => document.getElementById('mx-menu').matches(':popover-open')), 'Échap remet le nom, la fenêtre reste ouverte');
+    // une chanson chargée sur le FM-1 pendant la saisie : Entrée n'ouvre rien, n'écrit rien
+    await b.page.clic('.pl-nommer'); await attendre(300);
+    await taper('Aut');
+    await b.surLeFm1([[95, [1, 0]]]);
+    await b.page.jusqua(() => !document.querySelector('.pl-champ'), 6000).catch(() => {});
+    await attendre(300); await b.trames();
+    const porte = (await b.etat()).enCours;
+    await b.page.frapper('Enter', { texte: '\r' });
+    await attendre(1500); await b.repos();
+    ok((await b.cartes())[0].quoi === 'Ouverte' && !(await b.trames()).length && (await b.etat()).enCours === porte, `SONG 1 chargée sur le FM-1 en pleine frappe, puis Entrée : rien ne s’ouvre (${JSON.stringify(await b.cartes())})`);
+    await b.page.frapper('Escape'); await attendre(300);
+    await b.ouvrir();
+    await b.clicPlace(3);
+    // dans la liste « Sur le Mac »
+    await b.retoucher(9);
+    await b.page.clic('.mx-liste li[data-nom="Lune.fm1chanson.json"] .mx-renommer'); await attendre(300);
+    await taper('Pleine ');
+    await attendre(7500);
+    await taper('lune');
+    await b.page.frapper('Enter', { texte: '\r' });
+    await attendre(1500); await b.repos();
+    la = await b.etat();
+    ok('Pleine lune' in la.mac && la.mac['Ma chanson'] === la.enCours && la.places[2] === la.enCours, `dans la liste aussi, et la garde est passée (${Object.keys(la.mac)})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
   /* ---- une séquence tourne ; un KARMA sans la commande ---- */
   async refus(ok) {
     const [x, y] = [chanson('AB', { graine: 1 }), chanson('A', { bpm: 95, graine: 2 })];

@@ -38,6 +38,9 @@ enum Sysex {
     static func flash(_ cmd: UInt8, _ a: [UInt8]) -> Bool {
         cmd == 9 ? a.first == 1 : cmd == 95 ? a.first == 1 || a.first == 2 : [11, 12, 13, 14, 18, 19, 21, 36, 69, 71, 74, 75].contains(cmd)
     }
+    /// Remplace ce qui est en cours, tempo compris : une boucle chargée (9), une place ouverte (95), ta boucle écrite (36).
+    /// KARMA l'annonce (24) à condition d'être suivi (22) : le tempo est relu dans tous les cas.
+    static func remplace(_ cmd: UInt8, _ a: [UInt8]) -> Bool { (cmd == 9 && a.first == 0) || (cmd == 95 && a.first == 1) || (cmd == 36 && a == [2, 0]) }
     /// Ne change rien à ses réglages. Le choix de piste (27) passe : KARMA le fait pour lire les moteurs, puis le remet.
     static func lecture(_ cmd: UInt8, _ a: [UInt8]) -> Bool {
         switch cmd {
@@ -207,10 +210,10 @@ final class Midi {
         guard t.count >= 4, t.starts(with: [0x7D, 0x46, 0x4C]) else { return }
         let cmd = t[3], corps = Array(t.dropFirst(4))
         // Le tempo du FM-1 change (poussée 23, réponse à une écriture 3) : le clavier le suit même sans Synchro. Un projet
-        // remplacé ne l'annonce pas, il demande seulement de tout relire (26) : on lit alors le tempo (réponse 2).
-        if cmd == 26 { relireBpm() }
+        // remplacé ne l'annonce pas, il demande seulement de tout relire (24) : on lit alors le tempo (réponse 2).
+        if cmd == 24 { relireBpm() }
         if [2, 3, 23].contains(cmd), corps.count >= 4, corps[0] == 1 {
-            verrou.lock(); let leBpm = idBpm == corps[1]; verrou.unlock()
+            verrou.lock(); let leBpm = idBpm == corps[1] && !bpmMuet; verrou.unlock()
             let b = (Int(corps[2]) | Int(corps[3]) << 7) - 8192
             if leBpm && b > 0 { DispatchQueue.main.async { self.bpmChange(b) } }
         }
@@ -284,6 +287,7 @@ final class Midi {
             let r = echanger(cmd, a, delai: flash ? max(delai ?? 3, 3) : delai ?? 0.3,
                              essais: flash ? 1 : 1 + max(0, reprises ?? 2), ecran: ecran)
             if flash { verrou.lock(); enEcriture -= 1; verrou.unlock() }
+            if case .success = r, Sysex.remplace(cmd, a) { relireBpm() }
             fin(r)
         }
     }
@@ -330,6 +334,8 @@ final class Midi {
     private var ids: (bpm: UInt8, sync: UInt8)?
     private var idBpm: UInt8?                                       // le même, lu par le fil MIDI (sous `verrou`)
     private var bpmRepris = false, demandeSync = 0
+    private var bpmMuet = false                                    // on compare, l'écran n'a pas à le voir (sous `verrou`)
+    private var bpmMac: Int?                                        // le tempo que donne le Mac (sous `verrou`) ; nil : pas encore lu
     private var origine: Int?, derniereOrigine: Int?
 
     /// Le SYNC réglé avant que l'appli ne mette USB (nil : la machine n'est pas tenue).
@@ -368,7 +374,28 @@ final class Midi {
         if let id { interroger(2, [1, id]) { _ in } }       // la réponse passe par `trame`
     }
     private func reprendreBpm(_ g: (bpm: UInt8, sync: UInt8)) {
-        if !bpmRepris, let b = lireGlobal(g.bpm) { bpmRepris = true; DispatchQueue.main.async { self.bpmLu(b) } }
+        if !bpmRepris, let b = lireGlobal(g.bpm) {
+            bpmRepris = true
+            verrou.lock(); bpmMac = b; verrou.unlock()
+            DispatchQueue.main.async { self.bpmLu(b) }
+        }
+    }
+    /// Synchro qu'on allume : le Mac part du tempo que le FM-1 a maintenant, pas de celui de la dernière fois. Pas une
+    /// impulsion pour lui avant de l'avoir lu.
+    func reprendreTempo() {
+        questions.async { self.bpmRepris = false }
+        file.async { self.tempoLu = false; self.muetJusqua = 0 }
+    }
+    private func tenirTempo() { questions.asyncAfter(deadline: .now() + 0.15) { if let g = self.ids { self.rendreTempo(g) } } }
+    /// Le FM-1 au tempo du Mac, tout de suite. KARMA suit un changement en quelques temps, et repart à chaque START du tempo
+    /// de l'horloge d'avant (`mclk.mbpm`, seq.c) : arrêté là, ou une boucle finie entre-temps, le mauvais tempo y resterait.
+    /// Appelée quand Synchro s'éteint et juste après chaque START.
+    private func rendreTempo(_ g: (bpm: UInt8, sync: UInt8)) {
+        guard bpmRepris else { return }          // pas encore lu depuis que Synchro s'est rallumée : celui du Mac est l'ancien
+        verrou.lock(); let b = bpmMac; bpmMuet = true; verrou.unlock()
+        let lu = lireGlobal(g.bpm)
+        verrou.lock(); bpmMuet = false; verrou.unlock()
+        if let b, let lu, lu != b { ecrireGlobal(g.bpm, b) }
     }
     /// SYNC = USB (1). Jamais d'écriture sans origine lue ; rien à écrire s'il y est déjà.
     private func poser(_ g: (bpm: UInt8, sync: UInt8)) -> Bool {
@@ -395,14 +422,17 @@ final class Midi {
     }
 
     /// Tient SYNC = USB (ou le rend). `reposer` : après une restauration des réglages. `fin` : sur un fil de côté, avec
-    /// la réussite, une fois les essais faits.
-    func suivre(_ oui: Bool, reposer: Bool = false, attendre: Bool = false, fin: ((Bool) -> Void)? = nil) {
+    /// la réussite, une fois les essais faits. `eteinte` : Synchro était allumée jusque-là, le tempo est rendu aussi.
+    func suivre(_ oui: Bool, reposer: Bool = false, eteinte: Bool = false, attendre: Bool = false, fin: ((Bool) -> Void)? = nil) {
         verrou.lock(); demandeSync += 1; let n = demandeSync; verrou.unlock()
         func essai(_ reste: Int) {
             verrou.lock(); let perime = n != demandeSync, derniere = derniereOrigine; verrou.unlock()
             var fait = true
             if !perime && fm != 0 {
-                if let g = trouver() { fait = oui ? poser(g) : rendre(g, enAttente ?? (reposer ? derniere : nil)) }
+                if let g = trouver() {
+                    fait = oui ? poser(g) : rendre(g, enAttente ?? (reposer ? derniere : nil))
+                    if fait && !oui && eteinte { rendreTempo(g) }
+                }
                 else { fait = false }
             } else if !perime && reste < 3 { fait = false }       // débranché entre deux essais : toujours pas fait
             // Machine encore en démarrage : on réessaie.
@@ -451,7 +481,7 @@ final class Midi {
     /// Heures machine du dernier START et de l'arrêt programmé, et la lecture lancée d'ici est-elle en cours.
     func lectureFaite() -> (depart: MIDITimeStamp, arret: MIDITimeStamp, lance: Bool) { file.sync { (dernierStart, dernierArret, lance) } }
 
-    func tempo(_ bpm: Double) { file.async { self.tempoLu = true; let p = 60e9 / (bpm * 24); if p != self.pas { self.pas = p; self.tempoChange = true } } }
+    func tempo(_ bpm: Double) { verrou.lock(); bpmMac = Int(bpm); verrou.unlock(); file.async { self.tempoLu = true; let p = 60e9 / (bpm * 24); if p != self.pas { self.pas = p; self.tempoChange = true } } }
     /// STOP part tout de suite : l'horloge peut être coupée juste après.
     func transport(_ joue: Bool) {
         file.async { [self] in
@@ -494,7 +524,7 @@ final class Midi {
                         // STOP ne va qu'au FM-1 : l'arpégiateur du clavier reste jouable.
                         let h = AudioConvertNanosToHostTime(UInt64(prochain - 2e6))
                         envoyer([o], a: fm, quand: h)
-                        if o == 0xFA { arretEnvoye.store(0, ordering: .relaxed); compte = 0; reveil = true; dernierStart = h; lance = true }
+                        if o == 0xFA { arretEnvoye.store(0, ordering: .relaxed); compte = 0; reveil = true; dernierStart = h; lance = true; tenirTempo() }
                         ordre = nil
                     }
                     if (reveil && compte % 24 == 0) || (compte > 0 && compte % 96 == 0 && clavierRepete && clavierMuet) {

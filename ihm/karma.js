@@ -495,7 +495,8 @@ export class Karma {
   #fond = [];                   // la copie en direct : après tout le reste, et vider() ne l'attend pas
   #fondEnVol = false;
   #restaurations = 0;
-  #ecritJusqua = 0;             // un « tout relire » qui arrive avant répond à ce que l'appli vient d'écrire
+  #ecritJusqua = 0;             // un « tout relire » qui arrive avant répond à ce que l'appli vient d'écrire, s'il ne change rien
+  #nonRelu = false;             // l'appli a remplacé ta boucle, et ne l'a pas encore relue
   #aRelire = null;              // le FM-1 a demandé de tout relire pendant une restauration
   #ecritures = new Map();       // clé -> {cmd, args, appliquer, attentes, options}
   #envoyees = new Map();        // clé -> heure du dernier envoi
@@ -799,6 +800,7 @@ export class Karma {
   async #seConnecter() {
     this.#couper();
     this.#sansPlaces = false;
+    this.#nonRelu = false;
     this.etat.modeChanson = null;
     const session = this.#session;
     const etat = this.#etatVide();
@@ -1057,6 +1059,12 @@ export class Karma {
       for (let i = 0; i < n; i++) {
         const { decalage, condition, ...champs } = pas[piste][i];
         if (this.#ecrite(`pas${piste}.${i}`, depuis)) for (const cle of Object.keys(champs)) if (cle !== 'verrous') delete champs[cle];
+        // un verrou posé ou effacé pendant la lecture reste tel quel (#lireAnnexes, elle, lit les verrous en dernier)
+        const { verrous } = this.etat.pistes[piste].pas[i] ?? { verrous: {} };
+        for (const id of Object.keys({ ...verrous, ...champs.verrous })) {
+          if (!this.#ecrite(`lock${piste}.${i}.${id}`, depuis)) continue;
+          if (id in verrous) champs.verrous[id] = verrous[id]; else delete champs.verrous[id];
+        }
         if (!this.#ecrite(`micro${piste}.${i}`, depuis)) champs.decalage = decalage;
         if (!this.#ecrite(`fill${piste}.${i}`, depuis)) champs.condition = condition;
         if (this.#poserPas(piste, i, champs)) this.#change('pas', { piste, id: i });
@@ -1133,19 +1141,20 @@ export class Karma {
      piste passent sans être vues : sans danger, le reste est identique et la copie juste suit à l'arrêt).
      'bloc' : un bloc vient de repartir au premier pas, à `quand`, ce que la tête de lecture suit sans attendre `enchaine`.
      Une retouche à la main ne touche que la piste choisie : une autre piste changée seule est un bloc. Après un premier
-     bloc, tout message qui ne change pas de piste choisie en est un (la même boucle deux fois de suite). */
+     bloc, tout message qui ne change pas de piste choisie en est un (la même boucle deux fois de suite).
+     `delAppli` : ce message peut être l'écho d'une écriture de l'appli, ou une chanson chargée à la main au même moment.
+     L'appli a déjà relu ce qu'elle a écrit : un écho ne change rien, et ce qui change vient du FM-1. */
   async #relireEtJuger({ quand, memePiste, delAppli }) {
     const photo = () => this.etat.pistes.map((p) => [JSON.stringify(p.pas), JSON.stringify([p.moteur, p.preset, p.params])]);
     const avant = photo();
+    const rattrape = delAppli && this.#nonRelu;               // relecture ratée : ce qui change est ce que l'appli a écrit
     await this.relire();
     const apres = photo();
     const changees = apres.flatMap((p, i) => (p[0] === avant[i]?.[0] && p[1] === avant[i]?.[1] ? [] : [i]));
     const autre = changees.length >= 2;
     const bloc = autre || (changees.length === 1 && changees[0] !== this.etat.selection) || (this.#blocs && memePiste);
-    if (!delAppli && (autre || memePiste)) {
-      if (autre) this.etat.remplacements++;
-      this.#emettre('recharge');                              // un son, une boucle ou une chanson chargés sur le FM-1
-    }
+    if (autre && !rattrape) this.etat.remplacements++;
+    if (changees.length || (!delAppli && memePiste)) this.#emettre('recharge');      // un son, une boucle ou une chanson chargés sur le FM-1
     if (!bloc || !await joue(this.sysex)) return;
     this.#blocs = true;
     if (autre) {
@@ -1183,6 +1192,7 @@ export class Karma {
     if (session !== this.#session) return;
     this.#change('tout');
     if (pas) await this.#lireTousLesPas();
+    this.#nonRelu = false;
   }
 
   #surveiller(session) {
@@ -1522,8 +1532,12 @@ export class Karma {
 
   async chargerProjet(numero) {
     if (!this.etat.projets[numero - 1]) throw new Error(`Le projet ${numero} est vide.`);
-    await this.#projet(0, numero);
-    await this.relire();
+    this.#restaurations++;                                     // l'écho se juge une fois relu
+    try {
+      await this.#projet(0, numero);
+      this.#nonRelu = true;
+      await this.relire();
+    } finally { this.#finirEcriture(); }
   }
 
   enregistrerProjet(numero) { return this.#projet(1, numero); }   // écrit dans la flash de la machine
@@ -1597,11 +1611,16 @@ export class Karma {
   async restaurer(sauvegarde, options, progres) {
     this.#restaurations++;
     try { return await this.#restaurer(sauvegarde, options, progres); } finally {
-      this.#restaurations--;
-      this.#ecritJusqua = performance.now() + ECHO_MS;
-      const dit = this.#aRelire;
-      if (dit && !this.#restaurations) { this.#aRelire = null; this.#differer('relire', 60, () => this.#relireEtJuger(dit)); }
+      this.#finirEcriture();
     }
+  }
+
+  // Ce que le FM-1 a demandé de relire pendant l'écriture se juge maintenant ; la relecture de l'appli, ratée, se refait.
+  #finirEcriture() {
+    this.#restaurations--;
+    this.#ecritJusqua = performance.now() + ECHO_MS;
+    const dit = this.#aRelire ?? (this.#nonRelu && this.etat.connecte ? { quand: Date.now(), delAppli: true, memePiste: false } : null);
+    if (dit && !this.#restaurations) { this.#aRelire = null; this.#differer('relire', 60, () => this.#relireEtJuger(dit)); }
   }
 
   /* La machine range d'elle-même les retouches dans la dernière partie rappelée SUR ELLE (SAVE + touche ; « edits
@@ -1640,6 +1659,7 @@ export class Karma {
     // Avec, l'appelant annonce lui-même.
     const occupe = async (args) => { if (!avant) await this.#pont.appeler?.('occupe', args)?.catch?.(() => {}); };
     await occupe({ oui: true, texte });
+    this.#nonRelu = true;
     try {
       bilan = await this.#exclusif(() => restaurerObjets(this.sysex, sauvegarde, {
         objets, progres, vus: this.#vus, avantTravail: () => this.#detacher(), ...(garder && ordreSeul && { avantValider: retenir }),
@@ -1690,10 +1710,12 @@ export class Karma {
     if (this.#sansPlaces) return null;
     await this.#arretee();
     let places = null;
+    const connue = this.etat.modeChanson !== null;          // SONG a déjà répondu depuis la connexion
     try { places = await this.#exclusif(() => this.#listerPlaces()); } catch (erreur) {
       if (!this.etat.connecte) throw erreur;
-      await this.#demander(CMD.PING);                       // le FM-1 répond encore : c'est la commande qu'il ne connaît pas
+      if (!connue) await this.#demander(CMD.PING);          // le FM-1 répond encore : c'est la commande qu'il ne connaît pas
     }
+    if (!places && connue) throw new ErreurSauvegarde('lecture', 'Le FM-1 n’a pas donné la liste de ses places SONG. Recommence.');
     if (!places) { this.#sansPlaces = true; return null; }
     return { places };
   }
@@ -1766,7 +1788,9 @@ export class Karma {
   // La place `k` devient la chanson en cours : ta boucle, A à D et l'ordre.
   chargerPlace(k) {
     return this.#ecritureSong(`Ouverture de SONG ${k + 1}`, async () => {
+      this.#nonRelu = true;
       const r = await this.#demander(CMD.SONG, [1, k], { delai: 5000, reprises: 0 });
+      this.#nonRelu = !r[2];                                   // refusée : rien n'a changé
       this.#direSong(r[2], k);
     }, async () => {
       await pause(ANNONCE_MS);
@@ -1795,11 +1819,16 @@ export class Karma {
     this.#change('mode', { valeur: oui });
   }
 
-  // La touche PLAY du FM-1 : lui seul bat la mesure, et une chanson s'arrête à sa fin. -> false s'il ne le permet pas d'ici.
+  // La touche PLAY du FM-1 : lui seul bat la mesure, et une chanson s'arrête à sa fin. -> false s'il ne le permet pas d'ici,
+  // null si sa réponse s'est perdue : pris ou non, etat.transport le dira. Jamais redemandé ici : un départ repartirait du début.
   async appuyerPlay(oui = true) {
     this.#pret();
     if (this.etat.modeChanson === null) return false;
-    const rc = (await this.#demander(CMD.SONG, [4, oui ? 1 : 0], { reprises: 0 }))[2];
+    let rc;
+    try { rc = (await this.#demander(CMD.SONG, [4, oui ? 1 : 0], { reprises: 0 }))[2]; } catch (erreur) {
+      if (this.etat.connecte && /pas de réponse|répond à côté/.test(erreur.message)) return null;
+      throw erreur;
+    }
     if (rc === 1) return false;
     if (rc === 2) throw new ErreurSauvegarde('vide', 'L’ordre joue une boucle vide.');
     return true;                                              // 3 : il jouait déjà
@@ -1828,10 +1857,7 @@ export class Karma {
       return r;
     } finally {
       await this.#pont.appeler?.('occupe', { oui: false, ok })?.catch?.(() => {});
-      this.#restaurations--;
-      this.#ecritJusqua = performance.now() + ECHO_MS;
-      const dit = this.#aRelire;
-      if (dit && !this.#restaurations) { this.#aRelire = null; this.#differer('relire', 60, () => this.#relireEtJuger(dit)); }
+      this.#finirEcriture();
     }
   }
 

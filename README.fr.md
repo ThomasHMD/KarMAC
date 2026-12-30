@@ -107,6 +107,8 @@ node essais/compat.mjs
 node essais/hasard.mjs
 node essais/sequenceur.mjs
 node essais/places.mjs
+node essais/fiabilite.mjs
+node essais/miroir.mjs
 node essais/maj-karma.mjs
 ```
 

@@ -353,21 +353,21 @@ export function monter(racine, ctx) {
         // Fichier fait pendant que l'appli tenait la synchro sur USB : avec la case et Synchro décochée, c'est la
         // valeur d'origine notée dans le fichier qui revient, pas USB.
         const origine = s.fm1?.syncOrigine;
+        let nonSync = null;
         if (reponse.coche && !tempo?.synchro && vises.includes(1) && Number.isInteger(origine) && karma.etat.globaux[SYNC] === 1 && origine !== 1) {
-          await karma.reglerGlobal(SYNC, origine);
-          await karma.vider();
+          try { await karma.reglerGlobal(SYNC, origine); await karma.vider(); } catch (e) { nonSync = e; }
         }
         // SYNC refusé : la restauration, elle, est faite ; le dire en dernier.
         const refus = reglages ? await appeler('tempo.reposer').then(() => null, (e) => e) : null;
-        if (reglages) await karma.relireGlobaux();        // posé par l'appli, hors de l'écran : SYNC s'y lirait encore comme avant
+        // Posé par l'appli, hors de l'écran : SYNC s'y lirait encore comme avant. Comme pour SYNC : fait, puis dit.
+        const nonRelu = reglages ? await karma.relireGlobaux().then(() => null, (e) => e) : null;
         const echantillons = r.ignores.length ? ` Non écrits : ${r.ignores.map((id) => nomObjet(id)).join(', ')}.` : '';
         ctx.dire(`Restauré : ${r.ecrits.map((id) => nomObjet(id)).join(', ')}.${echantillons}`, 'ok');
         ouvert = null;
-        await relire();
-        await lirePresent();
+        const nonListe = await relire().then(lirePresent).then(() => null, (e) => e);
         dire(`Restauration terminée.${echantillons}`);
         dessiner();
-        if (refus) signaler(refus);
+        for (const e of [nonSync, refus, nonRelu, nonListe]) if (e) signaler(e);
         return true;
       } finally {
         // Même après un échec : la machine a pu changer, les anciennes annulations ne valent plus.

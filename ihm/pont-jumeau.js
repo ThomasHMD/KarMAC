@@ -167,10 +167,16 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       etat.clavier.choisi = nom;
       etat.clavier.branche = nom === '-' ? null : nom || etat.clavier.auto;
     },
+    // Comme l'appli : allumée, le Mac part du tempo du FM-1 ; éteinte, le FM-1 garde celui du Mac.
     'tempo.synchro': async ({ synchro }) => {
+      const change = connecte && synchro !== etat.tempo.synchro;
+      const r = change ? await jumeau.sysex(CMD_GET, [1, 0]) : null;
+      const bpm = change ? (r[2] | (r[3] << 7)) - 8192 : null;
       etat.tempo.synchro = synchro;
+      if (change && synchro) etat.tempo.bpm = bpm;
       if (!synchro && horloge) { lancer(false); await jumeau.lecture(false); }
       await appels['tempo.reposer']();
+      if (change && !synchro && bpm !== etat.tempo.bpm) await jumeau.sysex(CMD_SET, [1, 0, (etat.tempo.bpm + 8192) & 127, (etat.tempo.bpm + 8192) >> 7]);
     },
     'tempo.bpm': async ({ bpm }) => {
       etat.tempo.bpm = bpm;

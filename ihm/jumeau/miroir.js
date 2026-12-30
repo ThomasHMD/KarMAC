@@ -21,6 +21,7 @@ import { grille, instant, debutDeBloc } from '../composants/sequenceur-temps.js'
 import { photographier, differences, entreeDe, appliquer, aPlat, noterGeste, GLOBAUX_EXCLUS, GLOBAUX_DE_PISTE } from '../histoire.js';
 
 const OBJETS = [6, 7, 9, 10, 2, 3, 4, 5, 0, 1];   // sons, kits HEX, MIDI, projets, projet en cours, réglages
+const COPIES = [1, 2, 3, 4, 5];       // ce qui suit la machine en route : l'ordre (réglages) et les projets A à D
 const REFUSES = [[10, 'PLAY'], [11, 'REC'], [7, 'SAVE']];
 const G_SYNC = 13;
 const G_GEN = 83;
@@ -74,8 +75,8 @@ export class Miroir {
   #stat = null;                   // le dernier STAT : {joue, ms}
   #mesure = null;                 // {trajet, ecart} : heure du Mac moins heure de la machine, prise au trajet le plus court
   #depart = null;                 // PLAY sur la machine : {ms (à son heure), noires, bpm}
-  #aRelire = new Set();           // projets rangés pendant la lecture
-  #remplis = [];                  // les emplacements A à D que le dessin a, tels que karma les disait à leur lecture
+  #aRelire = false;               // un changement vu pendant la lecture : à comparer à l'arrêt
+  #porte = new Map();             // les objets 1 à 5 que le dessin porte : id -> {id, len, crc, data}
   #retardSon = 0;                 // ms ajoutées à l'heure de l'ancre : le dessin seul, rien d'autre ne s'y cale
   #son = null;                    // le dernier début de son entendu par le relais (heure du Mac)
   joue = false;
@@ -233,12 +234,13 @@ export class Miroir {
     this.#chargement = true;
     return this.#enFile(async () => {
       await this.#jumeau.accorder?.(this.#karma.etat.machine.version);
-      this.#remplis = this.#emplacements();
+      this.#porte.clear();                      // noté seulement une fois écrit : raté, tout sera recomparé
       const objects = await this.#karma.lireObjets({ objets: OBJETS });
       const sauvegarde = { format: 'sloop-backup', version: 1, firmware: this.#karma.etat.machine.version, objects };
       await this.#jumeau.lecture(false);
       await this.#jumeau.avancer(3);
       await restaurerObjets(this.#j, sauvegarde, { objets: OBJETS });
+      for (const o of objects) if (COPIES.includes(o.id)) this.#porte.set(o.id, o);
       await this.#j(CMD.WATCH, [3]);
       await this.#accorder();
       if (this.#suit) await this.#jumeau.suivre({ ...this.#ancre(), depart: true });
@@ -246,23 +248,37 @@ export class Miroir {
     }).finally(() => { this.#chargement = false; });
   }
 
-  #emplacements = () => [...(this.#karma.etat.projets ?? [])];
+  // Lire la mémoire du FM-1 en lecture fait craquer le son, et le jumeau refuserait d'écrire.
+  get #enMarche() { return Boolean(this.#suit || this.joue || this.#karma.etat.transport.joue); }
 
-  // Une chanson ouverte change A à D d'un coup : ceux qui se sont remplis ou vidés sont relus.
-  #relireRemplis() {
-    this.#emplacements().forEach((plein, k) => { if (!this.#chargement && plein !== this.#remplis[k]) this.#relireProjet(k + 1); });
-  }
+  // Une seule comparaison par rafale de changements.
+  #comparerBientot(ms = 300, reprise = true) { this.#plus('comparer', ms, () => this.#comparer(reprise)); }
 
-  // Un projet enregistré sur la machine : ce seul emplacement est relu.
-  // En lecture, le jumeau refuse d'écrire, comme la machine : à l'arrêt.
-  #relireProjet(numero) {
-    if (this.#suit || this.joue) { this.#aRelire.add(numero); return null; }
+  // Chanson ouverte, projet enregistré : les empreintes (longueur, CRC) de la machine contre celles que le dessin porte,
+  // et seuls les objets qui diffèrent sont recopiés.
+  #comparer(reprise) {
     return this.#enFile(async () => {
-      const id = numero + 1;
-      this.#remplis[numero - 1] = this.#emplacements()[numero - 1];
-      const [lu] = await this.#karma.lireObjets({ objets: [id] });
-      const objects = [...await lireObjets(this.#j, { objets: [0, 1] }), lu];
-      await restaurerObjets(this.#j, { format: 'sloop-backup', version: 1, objects }, { objets: [id] });
+      if (!this.#karma.etat.pret) return;       // débranché, ou en train de se connecter : recharger() lira tout
+      if (this.#enMarche) { this.#aRelire = true; return; }
+      this.#aRelire = false;
+      try {
+        const lus = await this.#karma.lireObjets({
+          objets: COPIES,
+          connus: new Map(this.#porte),
+          progres: () => { if (this.#enMarche) throw new Error('lecture lancée'); },
+        });
+        const changes = lus.filter((o) => o.len !== this.#porte.get(o.id)?.len || o.crc !== this.#porte.get(o.id)?.crc);
+        if (!changes.length) return;
+        const la = await lireObjets(this.#j, { objets: [0, 1] });         // exigés par le contrôle de la sauvegarde
+        const objects = [...la.filter((o) => !changes.some((c) => c.id === o.id)), ...changes];
+        await restaurerObjets(this.#j, { format: 'sloop-backup', version: 1, objects }, { objets: changes.map((o) => o.id) });
+        for (const o of changes) this.#porte.set(o.id, o);
+        await this.#accorder();                 // les réglages recopiés ramènent ceux que le dessin tient à part (SYNC)
+      } catch (erreur) {
+        if (this.#enMarche) { this.#aRelire = true; return; }
+        if (reprise && this.#karma.etat.connecte) this.#comparerBientot(2000, false);
+        throw erreur;
+      }
     });
   }
 
@@ -310,14 +326,17 @@ export class Miroir {
   #suivre({ portee, piste, id, valeur, origine }) {
     const karma = this.#karma;
     const j = this.#j;
-    if (portee === 'transport') return;           // voir #statuer
+    if (portee === 'transport') {                 // le reste : voir #statuer
+      if (!valeur.joue && this.#aRelire) this.#comparerBientot();
+      return;
+    }
     if (portee === 'connexion') {
       if (valeur && !this.#chargement) this.#plus('recharger', 200, () => this.recharger());
       return;
     }
     if (this.#applique) return;                   // ce que le geste en cours écrit : recopié à la fin
-    if (portee === 'projets') { this.#relireProjet(id); return; }
-    if (portee === 'tout') { this.#relireRemplis(); this.#plus('accord', 200, () => this.accorder()); return; }
+    if (portee === 'projets') { this.#comparerBientot(); return; }
+    if (portee === 'tout') { this.#comparerBientot(); this.#plus('accord', 200, () => this.accorder()); return; }
     if (origine === 'jumeau') return;
     if (portee === 'param') this.#enFile(() => j(CMD.TRACK_PARAM, [piste, id, ...v14(valeur)]));
     else if (portee === 'global' && estTonalite(id)) {        // comme karma.js : batterie choisie, sinon la page ACID GEN réécrit
@@ -541,9 +560,7 @@ export class Miroir {
       await this.#jumeau.lecture(false);
       await this.#jumeau.avancer(3);
       this.joue = false;
-      const numeros = [...this.#aRelire];
-      this.#aRelire.clear();
-      for (const n of numeros) this.#relireProjet(n);
+      if (this.#aRelire) this.#comparerBientot();
     });
   }
 

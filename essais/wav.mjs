@@ -195,7 +195,7 @@ try {
   await page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
   await finSerie();
   verifier('débranché : les Mute à remettre sont notés', await page.eval(() => Boolean(localStorage.getItem('fm1.wav-mutes'))));
-  verifier('débranché : Synchro, allumée pour la série, est rendue', await page.eval(() => document.querySelector('.barre button.bascule[aria-pressed]') && [...document.querySelectorAll('.barre button')].find((b) => b.textContent.trim() === 'Synchro').getAttribute('aria-pressed') === 'false'));
+  verifier('débranché : Synchro, allumée pour la série, est rendue', await page.jusqua(() => [...document.querySelectorAll('.barre button')].find((b) => b.textContent.trim() === 'Synchro')?.getAttribute('aria-pressed') === 'false', 3000).then(() => true, () => false));      // l'écran suit un instant après
   await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
   await page.jusqua(() => !localStorage.getItem('fm1.wav-mutes'), 30000);
   await attendre(500);

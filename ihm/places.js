@@ -106,6 +106,7 @@ export const lirePlace = async (karma, k) => deballerPlace(await karma.lireOctet
 export async function mettreDansPlace(karma, k, chanson, attendue) {
   const octets = chanson ? emballerPlace(chanson) : new Uint8Array(0);
   await karma.ecrireOctetsPlace(k, octets, attendue);
-  const p = (await karma.lirePlaces()).places[k];
+  const p = (await karma.lirePlaces())?.places[k];
+  if (!p) throw new ErreurSauvegarde('lecture', `Le FM-1 ne donne plus ses places : SONG ${k + 1} n’a pas pu être vérifiée.`);
   return p.utilisee === Boolean(chanson) && p.len === octets.length && (!chanson || p.crc === crc32(octets));
 }

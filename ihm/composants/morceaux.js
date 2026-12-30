@@ -8,7 +8,7 @@ import { image } from '../image.js';
 import { apresSaisie, refaireSiChange, poserTexte } from '../texte.js';
 import {
   FORMAT, NOM_MAX, VERSION, controlerMorceau, ecrirePartie, horsPartie, lirePartie, memeTravail, pageBlanche, pareils,
-  avecTempo, ecrireGlobaux, globauxVus, photographier, remplacerTravail, sonsDe, tempoDe,
+  avecTempo, ecrireGlobaux, globauxVus, lireGlobaux, photographier, remplacerTravail, sonsDe, tempoDe,
 } from '../morceaux.js';
 import {
   BLOCS_MAX, FORMAT as CHANSON, VERSION as VERSION_CHANSON, controlerChanson, duree, ecrireOrdre,
@@ -28,6 +28,7 @@ const RELIRE = 1500;                        // popup ouverte, à l'arrêt : ce q
 const KIT = 63;                             // le réglage « Kit » de la batterie
 const EN_COURS = 'fm1.chanson';             // le nom de la chanson en cours, gardé d'une ouverture à l'autre
 const EN_PLACE = 'fm1.places';              // {ouverte, fiches} : la place ouverte, et ce que l'appli a mis dans chacune
+const ATTENTE_MODE = 500;                   // ms : au-delà, Lecture part avec le mode connu
 const CALME = 4000;                         // ms sans geste avant de garder la chanson ouverte
 const RIEN = { len: 0, crc: 0, data: '' };     // une place vide
 const coupee = (e) => /déconnecté|non branché/i.test(e?.message ?? '');
@@ -336,7 +337,12 @@ export function monter(racine, ctx) {
 
   const bpmMac = () => (tempo?.synchro ? tempo.bpm : null);
   // Synchro cochée, c'est le Mac qui bat : il prend le tempo de la boucle écrite
-  const suivreTempo = async (objet) => { if (tempo?.synchro) await appeler('tempo.bpm', { bpm: tempoDe(objet) }); };
+  const suivreTempo = async (objet) => {
+    if (!tempo?.synchro) return;
+    const bpm = tempoDe(objet);
+    await appeler('tempo.bpm', { bpm });
+    if (tempo.synchro && tempo.bpm !== bpm) { tempo = { ...tempo, bpm }; dessiner(); }      // sans attendre que le Mac l'annonce
+  };
   const calee = (t) => (bpmMac() === null ? t : { ...t, objet: avecTempo(t.objet, bpmMac()) });      // telle que `lire` la rendrait
   const travail = (texte) => ({
     pareils, calee, suivre: (t) => suivreTempo(t.objet),
@@ -549,6 +555,7 @@ export function monter(racine, ctx) {
     sansPlaces = false;
     clearTimeout(minuterieGarde);
     enSuspens = [];
+    noterHors({ communs: null, pistes: [] });      // éteint, ou un autre FM-1 : ses générateurs ne sont plus ceux-là
     clearTimeout(minuterie);
     retenir(false);      // débranché : plus rien à envoyer, l'appli peut se fermer
   }
@@ -705,10 +712,14 @@ export function monter(racine, ctx) {
   const presente = () => enChanson({ boucles, ordre: envoye });      // la chanson en cours, telle que relue la dernière fois
   const surMac = (fiche) => (fiche ? lus.get(fiche.nom)?.contenu ?? null : null);
   const memeChanson = (a, b) => Boolean(a && b) && empreinteDe(a) === empreinteDe(b);
+  // Synchro allumée, le FM-1 prend le tempo du Mac dès qu'une chanson y est chargée : le sien ne se compare plus.
+  const sansTempo = (c) => ({ ...c, boucle: { ...c.boucle, objet: avecTempo(c.boucle.objet, 100) } });
+  const memeAuTempoPres = (a, b) => memeChanson(a, b) || (bpmMac() !== null && Boolean(a && b) && memeChanson(sansTempo(a), sansTempo(b)));
   const jumelle = (c) => liste.find((f) => f.type === 'chanson' && memeChanson(surMac(f), c));
   const appelee = (fiche, sinon) => (fiche ? `« ${fiche.titre} »` : sinon);
 
-  // Les réglages qu'une place ne retient pas (générateurs, sens de lecture) : vus en passant, jamais demandés.
+  // Les réglages qu'une place ne retient pas (générateurs, sens de lecture) : vus en passant. Demandés une seule fois, pour
+  // une chanson sans fichier dont des pistes n'ont jamais été choisies (garderSeule).
   const vusHors = { communs: null, pistes: [] };
   const noterHors = (globaux) => { vusHors.communs = globaux.communs; vusHors.pistes = [...globaux.pistes]; };
   async function photoComplete() {
@@ -723,7 +734,8 @@ export function monter(racine, ctx) {
     if (places && (ctx.lecture.joue || karma.etat.transport.joue)) return;      // en lecture : ce qui était connu
     if (ancien()) { sansPlaces = true; return; }
     const avant = cable;
-    const la = await karma.lirePlaces();
+    // une réponse perdue : redemandée une fois avant d'en parler
+    const la = await karma.lirePlaces().catch((e) => { if (e.code !== 'lecture') throw e; return karma.lirePlaces(); });
     if (!la) { if (avant === cable) { sansPlaces = true; places = null; } return; }
     if (!liste.length) await relire();
     const suite = [];
@@ -789,6 +801,13 @@ export function monter(racine, ctx) {
   const A_VOIR = Symbol('la prochaine lecture est celle de la chanson ouverte');
   let vusRemplaces = 0;
   let derniereVue = null;           // la chanson ouverte, telle que vue la dernière fois
+  // Une chanson chargée sur le FM-1 garde son tempo : le Mac le prend, comme quand elle s'ouvre d'ici.
+  let enTempo = null;
+  function prendreTempo(c) {
+    if (bpmMac() === null || !c || tempoDe(c.boucle.objet) === bpmMac()) return;
+    enTempo = suivreTempo(c.boucle.objet);
+    enTempo.catch(() => {});                 // dit par la garde, qui l'attend
+  }
   function situer() {
     if (!places || !connu || !boucles[0] || !envoye) return;
     const c = presente();
@@ -799,23 +818,32 @@ export function monter(racine, ctx) {
       return;
     }
     const suivi = derniereVue !== null;        // sous nos yeux depuis le branchement ; sinon la mémoire de l'appli peut être fausse
-    if (ouverte !== null && memeChanson(places[ouverte].contenu, c)) {
-      if (!aNous(ouverte)) poser({ fiche: ficheDuContenu(c, suivi ? courante : null), place: ouverte });      // sauvée sur le FM-1
+    const autre = !suivi || karma.etat.remplacements !== vusRemplaces;
+    if (ouverte !== null && memeAuTempoPres(places[ouverte].contenu, c)) {
+      if (!suivi) prendreTempo(places[ouverte].contenu);      // sous nos yeux, un autre tempo est celui qu'on vient de choisir sur le Mac
+      if (!aNous(ouverte)) poser({ fiche: ficheDuContenu(places[ouverte].contenu, suivi ? courante : null), place: ouverte });      // sauvée sur le FM-1
     } else {
-      const la = places.findIndex((p) => memeChanson(p.contenu, c));
-      if (la >= 0) { poser({ fiche: aNous(la) ? ficheDePlace(la) : ficheDuContenu(c, suivi && ouverte === null ? courante : null), place: la }); derniereVue = c; vusRemplaces = karma.etat.remplacements; return; }
+      const la = places.findIndex((p) => memeAuTempoPres(p.contenu, c));
+      if (la >= 0) {
+        const { contenu: elle } = places[la];
+        prendreTempo(elle);
+        poser({ fiche: aNous(la) ? ficheDePlace(la) : ficheDuContenu(elle, suivi && ouverte === null ? courante : null), place: la });
+        derniereVue = c;
+        vusRemplaces = karma.etat.remplacements;
+        return;
+      }
       // Une chanson chargée sur le FM-1, ou le branchement : il faut une preuve que c'est la suite de la chanson ouverte.
       const note = (x) => (x && prolonge(c, x) ? ressemblance(c, x) : -1);
-      const autre = !suivi || karma.etat.remplacements !== vusRemplaces;
       const ici = !autre ? 1 : Math.max(note(derniereVue), ouverte === null ? -1 : note(places[ouverte].contenu));
       // Chargée sous nos yeux puis retouchée : la place qu'elle continue. Sans place connue, seulement si elle n'y
       // effacerait aucune boucle. Au branchement, seulement une place telle que l'appli l'a laissée : c'est peut-être un autre FM-1.
       const notes = places.map((p, k) => ((!suivi && !aNous(k)) || !autre || k === ouverte || (ouverte === null && !(p.contenu && contient(c, p.contenu))) ? -1 : note(p.contenu)));
       const mieux = notes.indexOf(Math.max(...notes));
-      if (notes[mieux] > ici) poser({ fiche: ficheDePlace(mieux), place: mieux });
+      if (notes[mieux] > ici) { prendreTempo(places[mieux].contenu); poser({ fiche: ficheDePlace(mieux), place: mieux }); }
       // Pas de preuve, ou la place a changé sans l'appli (vidée, réécrite, un autre FM-1) : plus de place, et rien ne s'écrit sans un clic.
       else if (ici < 0) poser({ fiche: ouverte === null && note(surMac(courante)) >= 0 ? courante : null, place: null });
       else if (ouverte !== null && !aNous(ouverte)) poser({ fiche: suivi || note(surMac(courante)) >= 0 ? courante : null, place: null, titre: titreVoulu });
+      else if (!suivi && ouverte !== null) prendreTempo(places[ouverte].contenu);
     }
     derniereVue = c;
     vusRemplaces = karma.etat.remplacements;
@@ -826,15 +854,24 @@ export function monter(racine, ctx) {
 
   // La chanson en cours, sauvée dans la place `k`, puis relue. -> true si c'est bien elle.
   async function sauverDans(k, c, attendue) {
-    try { await karma.sauverPlace(k, attendue); } catch (erreur) {
+    // Synchro allumée, le FM-1 n'est pas encore au tempo du Mac : SAVE garderait le sien, et la garde recommencerait sans fin.
+    const attend = bpmMac() !== null && boucles[0] && tempoDe(boucles[0]) !== tempoDe(c.boucle.objet);
+    if (attend) await mettreDansPlace(karma, k, c, attendue);
+    else try { await karma.sauverPlace(k, attendue); } catch (erreur) {
       // l'appli tasse un peu mieux que le FM-1 : elle y arrive parfois encore
       if (erreur.code !== 'trop-gros') throw erreur;
       await mettreDansPlace(karma, k, c, attendue);
     }
     await lireLesPlaces();
-    if (!memeChanson(places[k].contenu, c)) return false;
+    if (!memeChanson(places[k].contenu, c)) {
+      // SAVE prend ce que le FM-1 porte à cet instant. Une autre de ses chansons, chargée depuis la photo : celle-ci est remise.
+      const partie = places.some((p, j) => j !== k && memeAuTempoPres(p.contenu, places[k].contenu));
+      if (partie) { await mettreDansPlace(karma, k, c, empreinte(k)); await lireLesPlaces(); }
+      if (!places[k].contenu || (partie && !memeChanson(places[k].contenu, c))) return false;
+    }
+    // Retouchée depuis la photo : pas encore `c`, mais c'est l'appli qui l'a écrite, et la prochaine garde finira.
     noter(k, k === ouverte ? courante : rangees[k]);
-    return true;
+    return memeChanson(places[k].contenu, c);
   }
 
   // Le fichier que l'appli tient à jour depuis son ouverture. Au premier changement, l'ancienne version va à la Corbeille.
@@ -892,7 +929,10 @@ export function monter(racine, ctx) {
   // `ecrire` à faux : regarder seulement quelle place est ouverte. Une chanson vient peut-être d'être chargée sur le FM-1 :
   // la reconnaître avant que des retouches ne la rendent différente de sa place.
   let minuterieVoir = 0;
-  const surRecharge = () => { clearTimeout(minuterieVoir); if (ouverte !== null) minuterieVoir = setTimeout(() => garderSeule({ ecrire: false }), 300); };
+  const surRecharge = () => {
+    clearTimeout(minuterieVoir);
+    if (ouverte !== null) minuterieVoir = setTimeout(() => (auto ? auto.then(surRecharge) : garderSeule({ ecrire: false })), 300);
+  };
   // Fenêtre fermée : ce que porte le FM-1 est lu d'avance, à la connexion puis à l'arrêt, sans rien écrire. Ouverte en
   // pleine lecture, elle a de quoi montrer. (Une place ouverte est déjà suivie par la garde.)
   let minuterieLire = 0;
@@ -909,10 +949,18 @@ export function monter(racine, ctx) {
       if (await karma.enLecture()) return;
       if (!liste.length) await relire();
       await toutLire();
+      const suivant = enTempo;
+      enTempo = null;
+      await suivant;
       if (ouverte === null || !places || !connu || !ecrire) return;
       const c = presente();
       const objet = bpmMac() === null ? c.boucle.objet : avecTempo(c.boucle.objet, bpmMac());
-      const { ok } = await garderOuverte({ ...c, boucle: { objet, globaux: globauxVus(karma.etat, vusHors, surMac(courante)?.boucle.globaux) } }, ouverte, { seule: true });
+      const connus4 = surMac(courante)?.boucle.globaux;
+      globauxVus(karma.etat, vusHors);
+      // Pas de fichier, et des pistes jamais choisies : leurs générateurs sont lus, sinon ils seraient gardés comme éteints.
+      if (!connus4 && [0, 1, 2, 3].some((t) => !vusHors.pistes[t]) && !memeChanson(places[ouverte].contenu, { ...c, boucle: { objet } })) noterHors(await lireGlobaux(karma));
+      if (ouverte === null || !places || !connu) return;
+      const { ok } = await garderOuverte({ ...c, boucle: { objet, globaux: globauxVus(karma.etat, vusHors, connus4) } }, ouverte, { seule: true });
       dejaDit = '';
       if (!ok) planifierGarde();                       // changée pendant ce temps
     })().catch((erreur) => {
@@ -1142,7 +1190,7 @@ export function monter(racine, ctx) {
     if (jouait4 && !await ctx.lecture.arreter()) return;
     if (jouait4 && karma.etat.modeChanson === tout) return;      // le même bouton : il arrêtait
     try {
-      if (enAttente()) await envoyer();
+      if (enAttente() && !await envoyer() && tout) return;      // l'ancien ordre jouerait ; pourquoi : dit par envoyer
       if (tout && !connu) prendre(await relireTout(karma, connus));
       const manque = tout ? vides(ordre, resumes.slice(1)).map((n) => LETTRES[n - 1]) : [];
       if (manque.length) { dire(`${listeDe(manque)} ${manque.length > 1 ? 'sont vides' : 'est vide'} : sauve ta boucle dedans, ou enlève ${manque.length > 1 ? 'ces blocs' : 'ce bloc'} de l’ordre.`, 'erreur'); return; }
@@ -1316,6 +1364,7 @@ export function monter(racine, ctx) {
 
   async function renommer(f, nouveau, { surPlace = false } = {}) {
     renomme = null;
+    await auto;                       // la garde écrit peut-être ce fichier, sous son nom d'avant
     const propre = nouveau.trim().slice(0, NOM_MAX);
     let nom = f.nom;
     if (propre && propre !== f.titre) {
@@ -1336,12 +1385,14 @@ export function monter(racine, ctx) {
     return surPlace ? ulPlaces.querySelector('.pl-nommer') : marquer(nom, '.pt-bouton', false);
   }
   // Le nom de la place ouverte se change sur la place.
-  let nommee = false;
+  let nommee = null;                  // la place dont le nom se tape
   function champNommer(titre) {
     const c = h('input', { type: 'text', class: 'mx-champ pl-champ', value: titre, maxlength: NOM_MAX, 'aria-label': 'Nom de la chanson', autocomplete: 'off', spellcheck: 'false' });
     const finir = async (nouveau) => {
-      if (!nommee || !c.isConnected) return;
-      nommee = false;
+      if (nommee === null || !c.isConnected) return;
+      nommee = null;
+      if (nouveau === null) { dessiner(); apresSaisie(ulPlaces.querySelector('.pl-nommer')); return; }
+      await auto;                     // la garde crée peut-être son fichier : c'est lui qui prend ce nom
       const f = liste.find((x) => x.nom === courante?.nom);
       if (f) { apresSaisie(await renommer(f, nouveau, { surPlace: true })); return; }
       titreVoulu = nouveau.trim().slice(0, NOM_MAX);
@@ -1350,9 +1401,9 @@ export function monter(racine, ctx) {
     };
     c.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter') { e.preventDefault(); finir(c.value); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finir(titre); }
+      if (e.key === 'Enter') { e.preventDefault(); finir(c.value); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finir(null); }
     });
-    c.addEventListener('blur', () => { if (ouvert()) finir(c.value); });
+    c.addEventListener('blur', () => { if (ouvert()) finir(c.value === titre ? null : c.value); });
     image(() => { c.focus(); c.select(); });
     return c;
   }
@@ -1553,6 +1604,7 @@ export function monter(racine, ctx) {
     ulPlaces.hidden = ancien();
     menu.classList.toggle('pl-avec', !ancien());
     if (!places) {
+      nommee = null;
       motPlaces.classList.remove('pl-cherche');
       poserTexte(motPlaces, pasLu() || (ancien() ? 'Les trois places SONG 1, 2 et 3 s’ouvriront ici après la mise à jour de KARMA.' : ''));
       const inconnues = ancien() ? [] : [0, 1, 2].map((rang) => ({ rang, quoi: 'inconnue', nom: '\u00a0', detail: '', parties: [] }));
@@ -1574,17 +1626,22 @@ export function monter(racine, ctx) {
         nom: ici ? nomOuverte() : pleine ? titres[k] : 'Vide',
         detail: !pleine ? '' : !c ? 'Illisible' : chansonDite(c),
         parties: c && pleine ? c.parties.map((o) => Boolean(o?.len)) : [],
-        nommer: ici && nommee, vider: p.utilisee,
+        nommer: ici && nommee === k, vider: p.utilisee,
       };
     });
     const actif = ulPlaces.contains(document.activeElement) ? document.activeElement.closest('.pl-place')?.dataset.place : null;
-    if (!ulPlaces.querySelector('.pt-menu:popover-open')) refaireSiChange(ulPlaces, etats, () => etats.map((x) => cartePlace({
-      ...x, choisir: () => ouvrirPlace(x.rang), champ: x.nommer ? champNommer(x.nom) : null, renommer: () => { nommee = true; dessiner(); },
+    // Une autre chanson chargée sur le FM-1 pendant la saisie : elle s'arrête là, et Entrée ne doit rien ouvrir.
+    const laissee = nommee !== null && nommee !== ouverte && ulPlaces.contains(document.activeElement);
+    if (nommee !== ouverte) nommee = null;
+    // un nom qui se tape, un menu ouvert : la garde finit souvent à ce moment-là, et refaire la liste les effacerait
+    if (!ulPlaces.querySelector('.pt-menu:popover-open') && !(nommee !== null && ulPlaces.querySelector('.pl-champ'))) refaireSiChange(ulPlaces, etats, () => etats.map((x) => cartePlace({
+      ...x, choisir: () => ouvrirPlace(x.rang), champ: x.nommer ? champNommer(x.nom) : null, renommer: () => { nommee = x.rang; dessiner(); },
       actions: [
         x.vider && { texte: 'Vider', classe: 'pl-vider', faire: () => viderPlace(x.rang) },
       ],
     })));
-    if (actif && !ulPlaces.contains(document.activeElement)) ulPlaces.querySelector(`.pl-place[data-place="${actif}"] button`)?.focus();
+    if (laissee) (ulPlaces.querySelector('.pl-nommer') ?? menu.querySelector('.mx-fermer')).focus();
+    else if (actif && !ulPlaces.contains(document.activeElement)) ulPlaces.querySelector(`.pl-place[data-place="${actif}"] button`)?.focus();
     for (const b of ulPlaces.querySelectorAll('button')) bouge(b, branche() ? '' : DEBRANCHE);
     titreAtelier.hidden = false;
     poserTexte(titreAtelier, `${ouverte === null ? '' : `${SONG(ouverte)} · `}${nomOuverte()}`);
@@ -1609,7 +1666,7 @@ export function monter(racine, ctx) {
     vide.hidden = vues.length > 0;
     const actif = document.activeElement?.closest?.('.mx-liste li') ? [document.activeElement.closest('li').dataset.nom, document.activeElement.dataset.partie, document.activeElement.classList[document.activeElement.classList.length - 1], document.activeElement.dataset.place] : null;
     const montre = [renomme, recu, ancien(), ouverte, vues.map((f) => { const lu = lus.get(f.nom) ?? {}; return [f.nom, f.titre, f.date, f.taille, placesDe(f), lu.contenu ? resumeDit(f, lu.contenu) : lu.erreur ?? '']; })];
-    if (!ul.querySelector('.pt-menu:popover-open')) refaireSiChange(ul, montre, () => vues.map(ligne));
+    if (!ul.querySelector('.pt-menu:popover-open') && !(renomme && ul.querySelector('.mx-champ-renommer'))) refaireSiChange(ul, montre, () => vues.map(ligne));
     if (actif && !renomme) ul.querySelector(`li[data-nom="${CSS.escape(actif[0])}"] .${actif[2]}${actif[1] ? `[data-partie="${actif[1]}"]` : ''}${actif[3] ? `[data-place="${actif[3]}"]` : ''}`)?.focus();
     for (const b of ul.querySelectorAll('.besoin')) bouge(b, pourquoi || pasLu());
   }
@@ -1621,13 +1678,23 @@ export function monter(racine, ctx) {
     dessiner();
   }
 
-  // Lecture part avec l'ordre de l'écran.
+  // Lecture part avec l'ordre de l'écran, et le mode que le FM-1 a maintenant : LOOP ou SONG se change aussi sur la machine.
   const basculerNu = ctx.lecture.basculer;
+  let depart = null;                // un départ en préparation : un second clic l'annule
   ctx.lecture.basculer = async function basculer() {
     if (this.joue) return basculerNu.call(this);
-    if (enAttente()) await envoyer();
-    // SONG MODE : la chanson s'arrête à sa fin, comme avec PLAY sur le FM-1
-    return karma.etat.modeChanson ? jouer(true) : basculerNu.call(this);
+    if (depart) { depart = null; return undefined; }
+    const celui = {};
+    depart = celui;
+    let parti = true;
+    try {
+      if (enAttente()) parti = await envoyer();
+      await Promise.race([lireMode(true), new Promise((f) => { setTimeout(f, ATTENTE_MODE); })]);
+    } finally { if (depart === celui) depart = null; else parti = null; }
+    if (parti === null || this.joue) return undefined;
+    // SONG MODE : la chanson s'arrête à sa fin, comme avec PLAY sur le FM-1. Son ordre n'est pas passé : l'ancien jouerait.
+    if (karma.etat.modeChanson) return parti ? jouer(true) : undefined;
+    return basculerNu.call(this);
   };
 
   m.ecouter(menu, 'toggle', (e) => {
@@ -1653,7 +1720,12 @@ export function monter(racine, ctx) {
   m.ajouter(ctx.lecture.sur(() => bientot()));
   let jouait = false;
   // LOOP ou SONG, pour la barre. KARMA 3.1 et avant ne le disent pas : inutile de leur demander.
-  const lireMode = () => { if (branche() && !sansPlaces && !enCours && !auto && !ctx.lecture.joue && !karma.etat.transport.joue && !/\b3\.[01]\b/.test(karma.etat.machine?.version ?? '')) karma.lirePlaces().then((la) => { if (!la) sansPlaces = true; }, () => {}); };
+  // `presse` : même si la garde écrit, un départ l'attend.
+  async function lireMode(presse = false) {
+    if (!branche() || sansPlaces || enCours || (auto && !presse) || ctx.lecture.joue || karma.etat.transport.joue || /\b3\.[01]\b/.test(karma.etat.machine?.version ?? '')) return;
+    try { if (!await karma.lirePlaces()) sansPlaces = true; } catch { /* le mode d'avant */ }
+  }
+  ctx.lecture.regarder = () => { lireMode(); };
   m.ajouter(karma.sur('change', ({ portee, valeur }) => {
     if (portee === 'connexion') {
       if (!valeur) {

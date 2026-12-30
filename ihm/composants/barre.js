@@ -175,6 +175,7 @@ export function monter(racine, ctx) {
     t.fin();
   });
   lecture.addEventListener('click', () => ctx.lecture.basculer());
+  lecture.addEventListener('pointerenter', () => ctx.lecture.regarder?.());      // LOOP ou SONG, changé sur le FM-1 entre-temps ?
   annuler.addEventListener('click', () => histoire.annuler());
   refaire.addEventListener('click', () => histoire.refaire());
 
