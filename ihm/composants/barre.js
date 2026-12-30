@@ -7,6 +7,8 @@ import { elt } from './reglage.js';
 import { court, info, lier } from './bulle.js';
 import { griser } from './jeu-commun.js';
 
+const MODE_EN_LECTURE = 'Arrête la lecture pour passer de LOOP à SONG.';
+
 const PARTIES = ['A', 'B', 'C', 'D'];
 const SATURE = {
   ecoute: { mot: 'Saturé', faire: 'La sortie du Mac sature : baisse Écoute.' },
@@ -87,6 +89,12 @@ export function monter(racine, ctx) {
     bpm.blur();
   });
   const lecture = bouton('▶ Lecture', 'btn lecture');
+  // Ce que joue Lecture, et PLAY sur le FM-1 : LOOP MODE ou SONG MODE. Change le mode, ne lance rien.
+  const [enBoucle, enChanson] = [bouton('LOOP', 'btn'), bouton('SONG', 'btn')];
+  const mode = elt('span', 'mode-lecture');
+  mode.setAttribute('role', 'group');
+  mode.setAttribute('aria-label', 'Ce que joue Lecture');
+  mode.append(enBoucle, enChanson);
   const grand = bouton('Séquenceur', 'btn bascule');
   grand.id = 'bouton-sequenceur';
   grand.setAttribute('aria-pressed', 'false');
@@ -126,7 +134,7 @@ export function monter(racine, ctx) {
   const tonalite = elt('span', 'tonalite-ici');       // le bouton de composants/tonalite.js
 
   // le module de chaque élément de la barre ; `info` y ajoute l'état du moment (voir maj)
-  const modules = [[surMac, 'son'], [surFm1, 'son'], [micro, 'micro'], [branchements, 'branchements'], [synchro, 'synchro'], [bpm, 'tempo'], [lecture, 'lecture'],
+  const modules = [[surMac, 'son'], [surFm1, 'son'], [micro, 'micro'], [branchements, 'branchements'], [synchro, 'synchro'], [bpm, 'tempo'], [lecture, 'lecture'], [enBoucle, 'mode-lecture'], [enChanson, 'mode-lecture'],
     ...boutons.map((b) => [b, 'parties']), [annuler, 'annuler'], [refaire, 'annuler'], [cpu, 'processeur']];
   modules.push([grand, 'sequenceur']);
   for (const [el, id] of modules) lier(el, id, { bouton: false });
@@ -150,7 +158,7 @@ export function monter(racine, ctx) {
   racine.replaceChildren(
     bloc('marque', marque, led, connexion),
     bloc('son', ecoute, parVolume, vu, micro, ditFm1, branchements, menuBr),
-    bloc('tempo', icone(0xEAA6), synchro, ...[iSynchro].filter(Boolean), bpm, elt('span', 'p-unit', 'BPM'), lecture, grand, tonalite),
+    bloc('tempo', icone(0xEAA6), synchro, ...[iSynchro].filter(Boolean), bpm, elt('span', 'p-unit', 'BPM'), lecture, mode, grand, tonalite),
     bloc('', libParties, parties, ...[iParties].filter(Boolean), morceaux, wav),
     bloc('droite', change, annuler, refaire, sauvegardes, cpu),
   );
@@ -175,7 +183,19 @@ export function monter(racine, ctx) {
     t.fin();
   });
   lecture.addEventListener('click', () => ctx.lecture.basculer());
-  lecture.addEventListener('pointerenter', () => ctx.lecture.regarder?.());      // LOOP ou SONG, changé sur le FM-1 entre-temps ?
+  for (const b of [lecture, mode]) b.addEventListener('pointerenter', () => ctx.lecture.regarder?.());      // LOOP ou SONG, changé sur le FM-1 entre-temps ?
+  // À l'arrêt seulement : passé en SONG MODE pendant qu'il joue, KARMA écrit la chanson par-dessus ta boucle sans la mettre
+  // de côté (`song_backup`, seq.c, ne se fait qu'au départ).
+  const choisirMode = async (chanson) => {
+    try {
+      if (ctx.lecture.joue || await karma.enLecture()) return dire(MODE_EN_LECTURE);
+      await karma.jouerChanson(chanson);
+    } catch (e) { dire(e.code === 'lecture-en-cours' ? 'Le FM-1 est occupé, ou REC y est allumé. Éteins REC, puis recommence.' : e.message, 'erreur'); }
+    return undefined;
+  };
+  ctx.choisirMode = choisirMode;                              // la télécommande
+  enBoucle.addEventListener('click', () => choisirMode(false));
+  enChanson.addEventListener('click', () => choisirMode(true));
   annuler.addEventListener('click', () => histoire.annuler());
   refaire.addEventListener('click', () => histoire.refaire());
 
@@ -244,7 +264,14 @@ export function monter(racine, ctx) {
     bpm.disabled = !la;
     const { joue } = ctx.lecture;
     const { modeChanson } = karma.etat;
-    poserTexte(lecture, `${joue ? '■ Arrêt' : '▶ Lecture'}${modeChanson === null ? '' : modeChanson ? ' · Chanson' : ' · Boucle'}`);
+    poserTexte(lecture, joue ? '■ Arrêt' : '▶ Lecture');
+    mode.hidden = modeChanson === null;                        // ce KARMA ne le dit pas
+    for (const [b, chanson] of [[enBoucle, false], [enChanson, true]]) {
+      b.setAttribute('aria-pressed', String(modeChanson === chanson));
+      b.disabled = !la;
+      griser(b, joue ? MODE_EN_LECTURE : '');
+      info(b, joue ? MODE_EN_LECTURE : '');
+    }
     lecture.setAttribute('aria-pressed', String(Boolean(joue)));
     lecture.disabled = !la;
     boutons.forEach((b, i) => {

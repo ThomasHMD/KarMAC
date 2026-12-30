@@ -191,10 +191,11 @@ async function preparerCapture() {
     ctx.sequenceur.ouvrir();
     await new Promise((r) => setTimeout(r, 600));
   }
-  // `--ouvrir tonalite|sauvegardes|chanson` : le menu ou la fenêtre sur l'image.
+  // `--ouvrir tonalite|sauvegardes|chanson|wav` : le menu ou la fenêtre sur l'image.
   const ouvrir = parametres.get('ouvrir');
   if (ouvrir === 'chanson' || ouvrir === 'morceaux') await ctx.morceaux.ouvrir?.();
   if (ouvrir === 'tonalite') tonaliteMontee.ouvrir?.();
+  if (ouvrir === 'wav') document.querySelector('.menu-wav')?.showPopover();
   if (ouvrir === 'sauvegardes') await sauvegardesMontees.ouvrir?.();
   const cle = parametres.get('bulle');
   if (cle) {

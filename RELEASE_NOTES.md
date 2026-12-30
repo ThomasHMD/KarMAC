@@ -1,31 +1,23 @@
-# v2.3.2: safer songs / des chansons plus sûres
+# v2.4.0: a whole song to WAV / la chanson en WAV, d'un coup
 
 *🇫🇷 Version française plus bas.*
 
-Fixes only, found by reading the code again and by trying the Song window on a real FM-1.
+**A whole song to WAV, without playing it**
 
-**Your songs**
+- In the **WAV** menu, **La chanson, d'un coup** renders the whole song on the Mac in a few seconds. The FM-1 does not play, so nothing overloads it
+- **Avant** and **Après** keep 0, 5, 10 or 15 seconds before and after the song. The texture (rain, wind, vinyl…) is heard there, with a short fade
+- It is the same KARMA with the same settings, so the same notes, but not the same take sample for sample. Your USR1 to USR4 sounds are missing from it, and the menu says so
+- **Changer…** picks the folder the recordings go to, on another disk if you like
 
-- A song loaded on the FM-1 right while KarMAC was saving another one could end up in the wrong slot. It no longer does
-- A change made during an automatic save no longer detaches the song from its slot
-- With Synchro on, a song loaded on the FM-1 keeps its own tempo: the Mac takes it
-- Turning Synchro on, or playing from the Mac without it, no longer forces the previous song's tempo on the one you just opened
-- Generators and play direction are kept as the FM-1 has them, even for tracks you never selected, and never come from another song
-- A name you are typing is no longer erased when an automatic save ends
+**Several notes at once**
 
-**Playing**
+- The **Sélectionner** button, or ⌘-drag, selects notes or drum hits. ⌘-click adds or removes one, ⌘A takes them all
+- Drag one of them and they all move. Option copies them, Delete erases them, ⌘D repeats them right after
+- One ⌘Z undoes it all. It works in the grid and in the full sequencer
 
-- **Lecture** checks LOOP MODE or SONG MODE on the FM-1 before it starts
-- **▶ Toute la chanson** does not start if the new order could not be sent
-- A stop is sent again when the FM-1's answer is lost
-- With Synchro on, a song you stop and restart on the FM-1 is no longer cut short
+**LOOP or SONG**
 
-**On screen**
-
-- One late answer from the FM-1 no longer hides the three slots
-- A lock set while the app reads the song again stays on screen
-- The simulated screen shows the loops and the order of the open song
-- A restore that worked is no longer reported as failed
+- Two buttons next to **Lecture** pick what it plays: your loop, or the whole song. Nothing starts when you click them. This needs a KARMA that answers over USB (see Limits in the README)
 
 Back up your FM-1 first all the same.
 
@@ -35,30 +27,22 @@ Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Too
 
 ## 🇫🇷 En français
 
-Des corrections seulement, trouvées en relisant le code et en essayant la fenêtre Chanson sur un vrai FM-1.
+**Toute la chanson en WAV, sans la jouer**
 
-**Tes chansons**
+- Dans le menu **WAV**, **La chanson, d'un coup** calcule toute la chanson sur le Mac en quelques secondes. Le FM-1 ne joue pas : rien ne le surcharge
+- **Avant** et **Après** gardent 0, 5, 10 ou 15 secondes avant et après la chanson. On y entend la texture (la pluie, le vent, le vinyle…), avec un court fondu
+- C'est le même KARMA avec les mêmes réglages, donc les mêmes notes, mais pas la même prise à l'échantillon près. Tes sons USR1 à USR4 n'y sont pas, et le menu le dit
+- **Changer…** choisit le dossier où vont les enregistrements, sur un autre disque si tu veux
 
-- Une chanson chargée sur le FM-1 pendant que KarMAC en gardait une autre pouvait finir dans la mauvaise place. C'est corrigé
-- Un changement fait pendant une garde automatique ne détache plus la chanson de sa place
-- Synchro cochée, une chanson chargée sur le FM-1 garde son tempo : c'est le Mac qui le prend
-- Cocher Synchro, ou lancer la lecture depuis le Mac sans elle, n'impose plus le tempo de la chanson d'avant à celle que tu viens d'ouvrir
-- Les générateurs et le sens de lecture sont gardés tels que le FM-1 les a, même pour les pistes jamais choisies, et ne viennent jamais d'une autre chanson
-- Un nom en cours de frappe n'est plus effacé quand une garde automatique finit
+**Plusieurs notes à la fois**
 
-**Écouter**
+- Le bouton **Sélectionner**, ou ⌘ en glissant, choisit des notes ou des frappes. ⌘-clic en ajoute ou en retire une, ⌘A les prend toutes
+- Glisse l'une d'elles : elles bougent toutes. Option les copie, Suppr les efface, ⌘D les recopie juste après
+- Un seul ⌘Z annule le tout. Ça marche dans la grille et dans le Séquenceur
 
-- **Lecture** regarde si le FM-1 est en LOOP MODE ou en SONG MODE avant de partir
-- **▶ Toute la chanson** ne part pas si le nouvel ordre n'a pas pu être envoyé
-- Un arrêt est renvoyé quand la réponse du FM-1 se perd
-- Synchro cochée, une chanson arrêtée puis relancée sur le FM-1 n'est plus coupée avant la fin
+**LOOP ou SONG**
 
-**À l'écran**
-
-- Une seule réponse en retard du FM-1 ne fait plus disparaître les trois places
-- Un verrou posé pendant une relecture reste affiché
-- L'écran simulé montre les boucles et l'ordre de la chanson ouverte
-- Une restauration réussie n'est plus annoncée comme ratée
+- Deux boutons à côté de **Lecture** choisissent ce qu'elle joue : ta boucle, ou toute la chanson. Rien ne part quand tu cliques. Il faut un KARMA qui répond à l'USB (voir les Limites du README)
 
 Sauvegarde quand même ton FM-1 d'abord.
 

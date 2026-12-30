@@ -29,7 +29,7 @@ const T = {
   },
   // trois façons de jouer : [le nom, ce que dit la machine, ce que fait PLAY, comment on y va, à savoir, le bouton de KarMAC]
   jouer: {
-    onglet: 'Boucle, chanson ou chaîne ?', titre: 'Boucle, chanson ou chaîne ?', sous: 'Trois façons de jouer ce que tu as fait.',
+    onglet: 'Boucle, chanson ou chaîne ?', titre: 'Boucle, chanson ou chaîne ?', sous: 'Trois façons de jouer ce que tu as fait. Dans KarMAC, LOOP et SONG se choisissent à côté de Lecture.',
     sansFin: 'sans fin', stop: 'stop', pasDeBouton: 'Pas de bouton.',
     modes: [
       { nom: 'Ta boucle', mode: 'LOOP MODE', dit: '[PLAY] répète ta boucle, sans fin.', geste: 'Au démarrage, c’est toujours ce mode. Depuis SONG MODE, pour y revenir : [HOME], [SAVE], [OCT−].',

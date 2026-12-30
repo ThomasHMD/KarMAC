@@ -58,7 +58,9 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
   let connecte = choix !== 'deconnecte';
   let coupureDans = -1;                     // essais : débrancher à la n-ième trame
   // Enregistrement du son, simulé : de fausses prises, et les « passes » notées pour les essais.
-  const essaiWav = { passes: [], vitesse: 1, refus: '', avis: undefined };
+  // calcul : ce que « La chanson, d'un coup » a envoyé {nom, taux, canaux, trames, recues, tete, crete, bloc, fini} ;
+  // choix : le dossier que le panneau du Mac rendrait (null : annulé) ; avisCalcul : ce que l'appli ajoute au résultat
+  const essaiWav = { passes: [], vitesse: 1, refus: '', avis: undefined, calcul: null, choix: '~/Music/Essais', panneBloc: '', avisCalcul: '' };
   const prisesWav = [{ nom: '2027-01-03 18h05.wav', duree: 74, dossier: false }, { nom: '2027-01-02 22h41', duree: 31, dossier: true }];
   let wavMinuterie = 0;
   let wavSerie = null;                       // {passes: [], impulsions, annuler: Set}
@@ -72,7 +74,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
   const lacherWav = (raison) => { wavSerie?.annuler.forEach((f) => f(raison)); wavSerie?.annuler.clear(); };
   const etat = {
     connecte,
-    wav: { possible: true, stems: choix === 'stems', mode: null, secondes: 0, ecrit: false, fini: null },
+    wav: { possible: true, stems: choix === 'stems', mode: null, secondes: 0, ecrit: false, fini: null, dossier: '~/Music/FM-1/Enregistrements' },
     relais: {
       marche: choix !== 'casque',          // `casque` : son sur le FM-1 seul
       message: choix === 'micro-refuse' ? 'Accès au micro refusé' : choix === 'casque' ? 'Le son reste sur le FM-1 (simulé)' : 'Relais audio en marche (simulé)',
@@ -276,6 +278,49 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       return { nom, duree, ...(avis && { avis }) };
     },
     'wav.annuler': () => { lacherWav('Enregistrement annulé.'); etat.wav.mode = null; },
+    'wav.calcul.debut': ({ nom, taux, canaux, trames }) => {
+      if (essaiWav.refus) throw new Error(essaiWav.refus);
+      if (etat.wav.mode) throw new Error('Un enregistrement est déjà en cours.');
+      if (trames > taux * 3600) throw new Error('Chanson trop longue : une heure au plus.');
+      etat.wav.mode = 'calcul';
+      etat.wav.secondes = 0;
+      essaiWav.calcul = { nom, taux, canaux, trames, recues: 0, tete: 0, crete: 0, bloc: 0, fini: false };
+    },
+    'wav.calcul.bloc': async ({ octets }) => {
+      const c = essaiWav.calcul;
+      if (etat.wav.mode !== 'calcul') throw new Error('Enregistrement annulé.');
+      if (essaiWav.panneBloc) { etat.wav.mode = null; throw new Error(essaiWav.panneBloc); }
+      if (c.occupe) throw new Error('Un bloc est arrivé avant que le précédent soit écrit.');
+      c.occupe = true;
+      const d = new DataView(Uint8Array.from(atob(octets), (x) => x.charCodeAt(0)).buffer);
+      for (let i = 0; i < d.byteLength; i += 2) {
+        const v = Math.abs(d.getInt16(i, true));
+        if (c.recues * 4 + i < 4 * 4 * c.taux) c.tete = Math.max(c.tete, v);       // les quatre premières secondes
+        c.crete = Math.max(c.crete, v);
+      }
+      c.recues += d.byteLength / 4;
+      c.bloc = Math.max(c.bloc, octets.length);
+      await new Promise((r) => setTimeout(r, 4 / essaiWav.vitesse));
+      c.occupe = false;
+    },
+    'wav.calcul.fin': () => {
+      const c = essaiWav.calcul;
+      if (etat.wav.mode !== 'calcul') throw new Error('Enregistrement annulé.');
+      etat.wav.mode = null;
+      if (c.recues !== c.trames) throw new Error(`Son calculé incomplet : ${c.recues} trames reçues sur ${c.trames}.`);
+      let nom = `${c.nom}.wav`;
+      for (let n = 2; prisesWav.some((p) => p.nom === nom); n++) nom = `${c.nom} (${n}).wav`;
+      const duree = c.trames / c.taux;
+      finirWav(nom, duree, false);
+      c.fini = true;
+      return { nom, duree, gain: 4.2, fichiers: [nom], chemin: `${etat.wav.dossier}/${nom}`, ...(essaiWav.avisCalcul && { avis: essaiWav.avisCalcul }) };
+    },
+    'wav.dossier.choisir': () => {
+      if (etat.wav.mode) throw new Error('Un enregistrement est en cours : attends la fin, puis recommence.');
+      if (essaiWav.choix === null) return { annule: true };
+      etat.wav.dossier = essaiWav.choix;
+      return { dossier: essaiWav.choix };
+    },
     'wav.prises': () => prisesWav.slice(0, 5),
     'wav.montrer': ({ nom }) => { essaiWav.montre = nom; },
     'fichiers.lister': () => [...dossier].map(([nom, c]) => ({
@@ -333,7 +378,7 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       const appel = appels[nom];
       if (!appel) throw new Error(`Appel inconnu : ${nom}`);
       const resultat = await appel(args);
-      if (!nom.startsWith('fichiers.') && nom !== 'note' && nom !== 'wav.prises') publier();
+      if (!nom.startsWith('fichiers.') && nom !== 'note' && nom !== 'wav.prises' && nom !== 'wav.calcul.bloc') publier();
       return resultat ?? {};
     },
     simuler: {

@@ -11,6 +11,7 @@ import { ANNULE, COULEURS, borne, canalPiste, dire, egal, feuille, h, menage, no
 import { court, lier } from './bulle.js';
 import { monter as monterBatterie } from './batterie.js';
 import { monter as monterSequence } from './sequence.js';
+import { boutonPlusieurs, consigne } from './plusieurs.js';
 import { caseDuPas, grille, heureDe, impulsionA, pasEnCours, debutDeBloc } from './sequenceur-temps.js';
 import { corps as corpsDuPas, creerPrise, niveauDe, pisteDeNote, pisteDuCanal } from './sequenceur-prise.js';
 
@@ -47,6 +48,7 @@ export function monter(racine, ctx) {
   feuille(new URL('./sequenceur.css', import.meta.url));
   const { karma, pont, choix } = ctx;
   const m = menage();
+  choix.poserLot(null);            // des notes choisies dessous ne se voient plus
   const notes = notesDe(ctx);
   const sens = [0, 1, 2, 3].map(() => ({ dir: 0, enjambee: 1 }));   // SEQ > PLAY, lu quand la piste est choisie
   let etatPont = null;
@@ -70,9 +72,10 @@ export function monter(racine, ctx) {
   const groupe = h('div', { class: 'sr-enrs', role: 'group', 'aria-label': 'Enregistrer une piste' },
     h('span', { class: 'sr-enr-lib', 'aria-hidden': 'true' }, 'Enregistrer'), ...boutons);
   const etatTexte = h('span', { class: 'sr-etat', role: 'status' });
+  const plusieurs = boutonPlusieurs(ctx, m, 'btn mini sr-plusieurs');
   const relancer = h('button', { type: 'button', class: 'btn mini sr-relancer', hidden: true, onclick: () => relancerDeLAppli() }, 'Relancer depuis l’appli');
   const fermer = h('button', { type: 'button', class: 'btn mini sr-fermer', onclick: () => ctx.sequenceur?.fermer() }, 'Fermer (Échap)');
-  const entete = h('header', { class: 'sr-entete' }, titre, groupe, relancer, etatTexte, fermer);
+  const entete = h('header', { class: 'sr-entete' }, titre, groupe, plusieurs, relancer, etatTexte, fermer);
   const bandes = h('div', { class: 'sr-bandes' });
   const zoneBatterie = h('div', { class: 'sr-batterie' });
   const pads = h('div', { class: 'sr-pads', role: 'group', 'aria-label': 'Seize pads de batterie' });
@@ -271,6 +274,7 @@ export function monter(racine, ctx) {
     } else if (karma.etat.transport.joue || horloge?.joue) {
       texte += why ? ` · tête de lecture approximative (${why})` : ' · en lecture, position exacte';
     }
+    if (arme === null) texte = consigne(ctx)?.join(' ') ?? texte;
     if (etatTexte.textContent !== texte) etatTexte.textContent = texte;
     relancer.hidden = arme !== null || !why || !karma.etat.transport.joue || !etatPont?.tempo.synchro || !pret(ctx);
   }
@@ -537,7 +541,10 @@ export function monter(racine, ctx) {
     dire_etat();
   }));
   const autrePiste = (t) => desarmer(`Piste ${t + 1} choisie : enregistrement arrêté.`);
-  m.ecouter(choix, 'change', (e) => { if (e.detail?.quoi === 'piste' && arme !== null && choix.piste !== arme) autrePiste(choix.piste); });
+  m.ecouter(choix, 'change', ({ detail: { quoi } }) => {
+    if (quoi === 'piste' && arme !== null && choix.piste !== arme) autrePiste(choix.piste);
+    if (quoi === 'lot' || quoi === 'plusieurs') dire_etat();
+  });
   m.ajouter(karma.sur('change', (c) => {
     if (c.portee === 'transport') {
       if (c.valeur.joue) vuJoue = true;

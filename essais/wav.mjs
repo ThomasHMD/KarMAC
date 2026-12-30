@@ -1,6 +1,7 @@
-// « Enregistrer le son » : le bouton, le menu, « Ce que je joue », « Piste par piste » (Mute posés puis remis, boucles,
-// annulation, arrêt en route, débranchement), les tailles. Contre le jumeau, jamais la vraie machine ; les fichiers
-// eux-mêmes sont essayés par essais/wav-fichiers.swift.
+// « Enregistrer le son » : le bouton, le menu, « Ce que je joue », « La chanson, d'un coup » (secondes avant et après,
+// texture, avancement, annulation, refus, dossier), « Piste par piste » (Mute posés puis remis, boucles, annulation, arrêt
+// en route, débranchement), les tailles. Contre le jumeau, jamais la vraie machine ; le son calculé est essayé par
+// essais/rendu.mjs, les fichiers eux-mêmes par essais/wav-fichiers.swift.
 //   node essais/wav.mjs [dossier de captures]
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +47,7 @@ try {
   verifier('le bouton « WAV » est dans la barre, après « Page blanche »', await page.eval(() => document.querySelector('.wav-ici').previousElementSibling?.classList.contains('morceaux-ici')) && (await bouton()).texte === 'WAV');
   await ouvrirMenu();
   let mu = await menu();
-  for (const t of ['Enregistrer le son (WAV)', 'Ce que je joue', 'jusqu’à ce que tu arrêtes', 'Piste par piste', 'plus le mix', 'Boucles', 'environ', 'Dernières prises', '2027-01-03 18h05.wav', '1:14', 'Montrer dans le Finder']) verifier(`menu : ${t}`, mu.texte.toLowerCase().includes(t.toLowerCase()));
+  for (const t of ['Enregistrer le son (WAV)', 'Ce que je joue', 'jusqu’à ce que tu arrêtes', 'La chanson, d’un coup', 'Le FM-1 ne joue pas', 'Avant', 'Après', 'Piste par piste', 'plus le mix', 'Boucles', 'environ', 'Dernières prises', '2027-01-03 18h05.wav', '1:14', 'Montrer dans le Finder', 'Enregistrés dans ~/Music/FM-1/Enregistrements', 'Changer…']) verifier(`menu : ${t}`, mu.texte.toLowerCase().includes(t.toLowerCase()));
   verifier('le seul mot technique est le nom du réglage du FM-1', !jargon.test(mu.texte.replace('sur STEMS', '').replace(/\.wav\b/g, '')), mu.texte);
   verifier('les deux façons sont actives', mu.direct === null && mu.serie === null);
   if (captures) {
@@ -97,6 +98,169 @@ try {
   await page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
   await attendre(600);
   verifier('débranché en jouant : la prise est gardée et le message le dit', /Enregistré : .*débranché/.test(await messages()) && !(await bouton()).actif, await messages());
+
+  /* ---- la chanson, d'un coup ---- */
+  const calcul = () => page.eval(() => window.fm1.ctx.pont.simuler.essaiWav.calcul);
+  const chanson = () => page.eval(() => {
+    const q = (s) => document.querySelector(s);
+    return { grise: q('.wav-chanson').getAttribute('aria-disabled'), duree: q('.wav-total').textContent, dit: q('.wav-dit-blancs').textContent, pourquoi: q('.wav-chanson + p').textContent, choix: [...document.querySelectorAll('.wav-blancs :checked')].map((r) => Number(r.value)), fige: q('.wav-avant').disabled };
+  });
+  const blanc = (cote, s) => page.eval((c, v) => document.querySelector(`.wav-${c} input[value="${v}"]`).click(), cote, s);
+  const lue = () => page.jusqua(() => document.querySelector('.wav-total').textContent.includes(':'));
+  const finCalcul = () => page.jusqua(() => !document.querySelector('.wav-attente') && !window.fm1.ctx.wavEnSerie, 40000);
+  const secondesDe = (t) => { const [m, s] = /(\d+):(\d\d)/.exec(t).slice(1).map(Number); return 60 * m + s; };
+  const globalMachine = (id) => page.eval(async (n) => { const r = await window.fm1.ctx.pont.jumeau.sysex(2, [1, n]); return r[2] + r[3] * 128 - 8192; }, id);
+  const modeWav = () => page.eval(() => { let e; window.fm1.ctx.pont.sur('etat', (x) => { e = x; })(); return e.wav.mode; });
+  const ecrireOrdre = (blocs) => page.eval(async (b) => { const m = await import('/chanson.js'); return m.ecrireOrdre(window.fm1.ctx.karma, { recommencer: false, blocs: b }); }, blocs);
+
+  await aller('');
+  await page.eval(() => localStorage.clear());
+  await aller('');
+  await ecrireOrdre([{ partie: 1, mesures: 2 }, { partie: 1, mesures: 2 }]);
+  await ouvrirMenu();
+  await lue();
+  let c = await chanson();
+  const seule = secondesDe(c.duree);
+  verifier('au départ : aucune seconde en plus, la durée est lue, l’absence de texture est dite', egal(c.choix, [0, 0]) && /environ$/.test(c.duree) && c.grise === null && c.dit.includes('rien ne sonne'), JSON.stringify(c));
+  await blanc('avant', 5);
+  await blanc('apres', 10);
+  c = await chanson();
+  verifier('Avant 5 s, Après 10 s : la durée totale suit', Math.abs(secondesDe(c.duree) - seule - 15) <= 1 && !c.duree.includes('environ'), `${seule} ${c.duree}`);
+  await page.eval(async () => { const { karma } = window.fm1.ctx; karma.reglerGlobal(37, 3); await karma.vider(); });
+  await page.jusqua(() => /on entend la pluie/.test(document.querySelector('.wav-dit-blancs').textContent));
+  c = await chanson();
+  verifier('la texture du moment est nommée, et ce qu’a la chanson aussi', c.dit === 'Avant et après, on entend la pluie. Pendant la chanson : pas de texture.', c.dit);
+  if (captures) {
+    for (const [l, h] of [[2560, 1308], [1440, 900], [1280, 800]]) {
+      await page.taille(l, h);
+      mu = await menu();
+      verifier(`${l}x${h} : le menu tient encore, avec sa phrase la plus longue`, mu.bas <= mu.h && mu.deborde <= 0, JSON.stringify({ ...mu, texte: '' }));
+      await page.capture(join(captures, `${l}x${h}-chanson.png`));
+    }
+    await page.taille(1440, 900);
+  }
+  await aller('');
+  await ouvrirMenu();
+  verifier('les secondes choisies sont retenues', egal((await chanson()).choix, [5, 10]));
+
+  // en lecture : la durée attend l'arrêt, et le bouton arrête d'abord
+  await page.eval(async () => { const { karma } = window.fm1.ctx; karma.reglerGlobal(37, 3); karma.reglerGlobal(38, 24); await karma.vider(); });
+  await ecrireOrdre([{ partie: 1, mesures: 2 }, { partie: 1, mesures: 2 }]);
+  await page.eval(() => window.fm1.ctx.lecture.basculer());
+  await page.jusqua(() => window.fm1.ctx.karma.etat.transport.joue);
+  const choisieMachine = () => page.eval(async () => (await window.fm1.ctx.pont.jumeau.sysex(27, []))[0]);
+  const [avantMute, annulables, choisie] = [await muets(), await historique(), await choisieMachine()];
+  await vitesse(0.2);
+  await page.clic('.wav-chanson');
+  await page.eval(() => { window.parts = []; window.jouait = 0; window.guet = setInterval(() => { const b = document.querySelector('.wav-attente progress'); if (b?.hasAttribute('value')) { parts.push(b.value); if (window.fm1.ctx.karma.etat.transport.joue) window.jouait++; } }, 15); });
+  verifier('une fenêtre d’attente, le menu refermé', await boite() !== null && !(await menu()).ouvert);
+  await page.jusqua(() => window.fm1.ctx.pont.simuler.essaiWav.calcul?.recues > 0, 20000);
+  verifier('le pont est en mode « calcul »', await modeWav() === 'calcul');
+  if (captures) await page.capture(join(captures, '1440x900-chanson-calcul.png'));
+  await finCalcul();
+  await attendre(300);
+  c = await calcul();
+  const parts = await page.eval(() => { clearInterval(window.guet); return window.parts; });
+  verifier('tout le son est passé, par blocs de quelques centaines de Ko', c.fini && c.recues === c.trames && c.taux === 44100 && c.canaux === 2 && c.bloc > 100e3 && c.bloc < 400e3, JSON.stringify(c));
+  verifier('la longueur du fichier est celle annoncée', Math.abs(c.trames / c.taux - seule - 15) <= 1, `${c.trames / c.taux} ${seule}`);
+  verifier('on entend la pluie avant, puis la chanson', c.tete > 50 && c.crete > 4 * c.tete, `${c.tete} ${c.crete}`);
+  verifier('l’avancement monte sans reculer', parts.length > 5 && parts.every((x, i) => !i || x >= parts[i - 1]) && parts.at(-1) > 0.8, parts.join());
+  verifier('le FM-1 ne joue pas pendant ce temps', await page.eval(() => window.jouait) === 0 && await page.eval(() => !window.fm1.ctx.karma.etat.transport.joue));
+  verifier('rien n’a changé sur le FM-1 : texture, Synchro, Mute, piste choisie, ⌘Z', await choisieMachine() === choisie && await globalMachine(42) === 0 && await globalMachine(37) === 3 && await globalMachine(13) === 0 && egal(await muets(), avantMute) && await historique() === annulables, JSON.stringify([await globalMachine(42), await globalMachine(37), await globalMachine(13)]));
+  msg = await messages();
+  verifier('sans chanson connue : « Chanson », avec « Montrer »', /Enregistré : Chanson\.wav \(\d:\d\d\)\./.test(msg) && msg.includes('Montrer'), msg);
+  await vider();
+
+  // le nom de la chanson en cours ; débranché après la lecture : le Mac a déjà tout
+  const AVIS = 'Le disque « X » n’est pas branché : l’enregistrement est dans Musique > FM-1 > Enregistrements.';
+  await page.eval((a) => { window.fm1.ctx.pont.simuler.essaiWav.avisCalcul = a; }, AVIS);
+  await page.eval(() => localStorage.setItem('fm1.chanson', JSON.stringify({ nom: 'x.fm1chanson.json', titre: 'Essai du soir' })));
+  await ouvrirMenu();
+  await page.clic('.wav-chanson');
+  await page.jusqua(() => window.fm1.ctx.pont.simuler.essaiWav.calcul?.nom === 'Essai du soir', 20000);
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+  await finCalcul();
+  await attendre(300);
+  verifier('le fichier porte le nom de la chanson ; débranché en route, il est fini quand même', (await messages()).includes('Enregistré : Essai du soir.wav'), await messages());
+  verifier('ce que l’appli ajoute (disque débranché) est dit', (await messages()).includes(AVIS), await messages());
+  await page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+  await pret();
+  await attendre(600);
+  await vider();
+
+  // annuler pendant le calcul
+  await vitesse(0.01);
+  await ouvrirMenu();
+  await page.clic('.wav-chanson');
+  await page.jusqua(() => window.fm1.ctx.pont.simuler.essaiWav.calcul?.fini === false && window.fm1.ctx.pont.simuler.essaiWav.calcul.recues > 0, 20000);
+  await page.clic('.wav-annuler');
+  await finCalcul();
+  const recues = (await calcul()).recues;
+  await attendre(900);
+  verifier('annulé : dit, rien n’est gardé, plus rien n’arrive', (await messages()).includes('Annulé') && !(await messages()).includes('Enregistré :') && await modeWav() === null && !(await calcul()).fini && (await calcul()).recues - recues <= 65536, await messages());
+  await ouvrirMenu();
+  verifier('annulé : aucune prise de plus, on peut recommencer', !(await menu()).texte.includes('Essai du soir (2)') && (await chanson()).grise === null);
+  await page.frapper('Escape');
+  await vider();
+  // annuler pendant la lecture du FM-1
+  await ouvrirMenu();
+  await page.clic('.wav-chanson');
+  await attendre(150);
+  await page.clic('.wav-annuler');
+  await finCalcul();
+  verifier('annulé pendant la lecture du FM-1 : pareil', (await messages()).includes('Annulé') && await modeWav() === null);
+  await vider();
+
+  // une panne de l'appli
+  await vitesse(4);
+  await page.eval(() => { window.fm1.ctx.pont.simuler.essaiWav.panneBloc = 'Le disque est plein.'; });
+  await ouvrirMenu();
+  await page.clic('.wav-chanson');
+  await finCalcul();
+  verifier('disque plein : dit, rien n’est gardé', (await messages()).includes('Le disque est plein.') && !(await messages()).includes('Enregistré :') && await modeWav() === null, await messages());
+  await page.eval(() => { window.fm1.ctx.pont.simuler.essaiWav.panneBloc = ''; });
+  await vider();
+
+  // les refus
+  const refus = async (quoi, attendu) => { const x = await chanson(); verifier(quoi, x.grise === 'true' && x.fige && x.pourquoi.includes(attendu), JSON.stringify(x)); };
+  await ecrireOrdre([{ partie: 1, mesures: 2 }, { partie: 4, mesures: 2 }]);
+  const pleines = await page.eval(() => window.fm1.ctx.karma.etat.projets.map(Boolean));
+  if (pleines[3]) await page.eval(async () => { const m = await import('/morceaux.js'); await m.ecrirePartie(window.fm1.ctx.karma, 4, { len: 0, crc: 0, data: '' }); });
+  await ouvrirMenu();
+  await page.jusqua(() => /vide/.test(document.querySelector('.wav-chanson + p').textContent));
+  await refus('une boucle vide dans l’ordre : grisé, et laquelle', 'D est vide. Remplis-la ou enlève-la de l’ordre, dans Chanson.');
+  if (captures) await page.capture(join(captures, '1440x900-chanson-vide.png'));
+  await page.clic('.wav-chanson');
+  await attendre(200);
+  verifier('grisé : le clic ne lance rien', await boite() === null);
+  await ecrireOrdre([{ partie: 1, mesures: 2 }]);
+  await page.jusqua(() => document.querySelector('.wav-chanson').getAttribute('aria-disabled') === null);
+  await page.eval(() => window.fm1.ctx.pont.simuler.temoin({ texte: 'x', date: new Date(0).toISOString(), ecrits: [], etat: 'en cours' }));
+  await refus('une écriture en cours', 'Une écriture dans le FM-1 n’est pas finie.');
+  await page.eval(() => window.fm1.ctx.pont.simuler.temoin(null));
+  await ecrireOrdre(Array.from({ length: 16 }, () => ({ partie: 1, mesures: 64 })));
+  await page.eval(() => window.fm1.ctx.karma.reglerGlobal(0, 60));
+  await page.jusqua(() => /longue/.test(document.querySelector('.wav-chanson + p').textContent));
+  await refus('plus d’une heure', 'La chanson est trop longue : une heure au plus.');
+  await ecrireOrdre([{ partie: 1, mesures: 2 }]);
+  await page.jusqua(() => document.querySelector('.wav-chanson').getAttribute('aria-disabled') === null);
+  await page.eval(() => window.fm1.ctx.pont.appeler('wav.serie.debut'));
+  await refus('un enregistrement en cours', 'Un enregistrement est en cours.');
+  await page.eval(() => window.fm1.ctx.pont.appeler('wav.annuler'));
+  await page.eval(() => { const { machine } = window.fm1.ctx.karma.etat; window.vraie = machine.version; machine.version = 'FELUCCA KARMA 3.3'; window.fm1.ctx.pont.simuler.temoin(null); });
+  await refus('une version de KARMA sans copie', 'Pas encore possible avec KARMA 3.3.');
+  await page.eval(() => { window.fm1.ctx.karma.etat.machine.version = window.vraie; window.fm1.ctx.pont.simuler.temoin(null); });
+
+  /* ---- le dossier ---- */
+  await page.clic('.wav-changer');
+  await attendre(300);
+  verifier('« Changer… » : le nouveau dossier est dit et montré', (await messages()).includes('dans ~/Music/Essais') && (await menu()).texte.includes('Enregistrés dans ~/Music/Essais'), await messages());
+  await vider();
+  await page.eval(() => { window.fm1.ctx.pont.simuler.essaiWav.choix = null; });
+  if (!(await menu()).ouvert) await ouvrirMenu();
+  await page.clic('.wav-changer');
+  await attendre(300);
+  verifier('panneau annulé : rien ne change, rien n’est dit', !(await messages()).includes('vont maintenant') && (await menu()).texte.includes('~/Music/Essais'));
 
   /* ---- piste par piste ---- */
   await aller('');
@@ -215,7 +379,7 @@ try {
   await page.aller('?jumeau&scenario=deconnecte'); await attendre(600);
   await ouvrirMenu();
   mu = await menu();
-  verifier('sans FM-1 : les deux grisés, « Branche le FM-1. »', mu.direct === 'true' && mu.serie === 'true' && mu.texte.includes('Branche le FM-1.'), mu.texte);
+  verifier('sans FM-1 : les trois grisés, « Branche le FM-1. »', mu.direct === 'true' && mu.serie === 'true' && (await chanson()).grise === 'true' && mu.texte.includes('Branche le FM-1.'), mu.texte);
 
   verifier('aucune erreur dans la console', !page.erreurs.length, page.erreurs.join(' | '));
 } finally {

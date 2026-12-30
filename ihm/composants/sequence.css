@@ -1,7 +1,9 @@
 .seq > .sq { display: flex; flex-direction: column; gap: 0.1875rem; min-block-size: 0; block-size: 100%; min-inline-size: 0; }
 .sq header, .bt header { display: flex; align-items: center; gap: 0.625rem; min-inline-size: 0; flex: none; }
 .sq header h2 { color: var(--trk); white-space: nowrap; }
-.sq-info { font-size: 0.6875rem; color: var(--fg3); }
+/* la place qui reste, une ligne : les boutons à côté ne bougent pas quand le texte change */
+.sq-info { flex: 1 1 0; display: flex; flex-wrap: wrap; column-gap: 0.25rem; min-inline-size: 0; block-size: 1rem; overflow: clip; font-size: 0.6875rem; line-height: 1rem; color: var(--fg3); }
+.sq-info > span { flex: none; white-space: nowrap; }
 .sq header .sq-effacer { margin-inline-start: auto; }
 .sq header .sq-effacer ~ .sq-effacer { margin-inline-start: 0; }
 .sq-reglages { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.25rem; }
@@ -25,6 +27,13 @@
 .sq-case.lie { border-inline-start-color: transparent; }
 .sq-case.accent { box-shadow: inset 0 0.1875rem 0 var(--fg); }
 .sq-case.choisi { outline: 0.125rem solid var(--fg); outline-offset: -0.125rem; }
+:is(.sq-case, .bt-case).zone { background-color: color-mix(in srgb, var(--fg) 14%, var(--s2)); }
+/* plusieurs notes à la fois : les choisies, cernées ; elles se prennent toutes par l'une d'elles */
+:is(.sq-case, .bt-case).elu { cursor: grab; }
+:is(.sq-case, .bt-case).elu:not(.cible) { outline: 0.125rem solid var(--fg); outline-offset: -0.125rem; }
+.sq-case.elu { background: color-mix(in srgb, var(--fg) 30%, var(--s2)); }
+/* le clavier est sur une autre : un trait fin, elle n'a pas l'air choisie */
+.des-elues :is(.sq-case, .bt-case):focus-visible:not(.elu, .cible) { outline: 1px dotted var(--fg2); outline-offset: -1px; }
 .sq-case:focus-visible { outline: 0.125rem solid var(--trk); outline-offset: -0.125rem; }
 .sq-case.choisi:focus-visible { outline: 0.1875rem double var(--fg); outline-offset: -0.1875rem; }
 .sq-case.tete { background: color-mix(in srgb, var(--fg) 26%, var(--s2)); border-color: var(--fg); }

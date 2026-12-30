@@ -1,5 +1,5 @@
 // De vrais glissers de souris (NSEvent down / dragged / up) dans une WKWebView hors écran, sur le jumeau : vue normale,
-// batterie et séquenceur, à l'arrêt puis en lecture. Lancé par essais/clics-webkit.sh ; seul : glisser <dossier ihm> [largeur hauteur]
+// batterie et séquenceur, à l'arrêt puis en lecture ; plusieurs notes à la fois (⌘ en glissant, ⌘A contre le menu). Lancé par essais/clics-webkit.sh ; seul : glisser <dossier ihm> [largeur hauteur]
 import AppKit
 import WebKit
 
@@ -94,6 +94,26 @@ func touche(_ code: UInt16, _ car: String, _ drapeaux: NSEvent.ModifierFlags) {
         attendre(0.03)
     }
 }
+// Un raccourci comme l'appli le reçoit : la fenêtre d'abord, le menu ensuite. « Tout sélectionner » (Panneau.swift) y est
+// aussi : s'il part, la page n'a pas gardé ⌘A pour elle.
+final class Menu: NSObject {
+    var partis = 0
+    @objc func tout(_ s: Any?) { partis += 1 }
+}
+let menu = Menu()
+let edition = NSMenuItem(), liste = NSMenu(title: "Édition")
+liste.addItem(withTitle: "Tout sélectionner", action: #selector(Menu.tout(_:)), keyEquivalent: "a").target = menu
+edition.submenu = liste
+app.mainMenu = NSMenu()
+app.mainMenu!.addItem(edition)
+func raccourci(_ code: UInt16, _ car: String) {
+    let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                             windowNumber: fenetre.windowNumber, context: nil, characters: car, charactersIgnoringModifiers: car, isARepeat: false, keyCode: code)!
+    if !fenetre.performKeyEquivalent(with: e) { _ = app.mainMenu!.performKeyEquivalent(with: e) }
+    attendre(0.25)
+    js("await window.fm1.ctx.histoire.suite; await window.fm1.ctx.karma.vider();")
+    attendre(0.15)
+}
 func point(_ sel: String, _ ou: String = "centre") -> (Double, Double) {
     guard let r = js("const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height];", ["sel": sel]) as? [Double] else { fin("introuvable : \(sel)", 2) }
     if ou == "bord" { return (r[0] + r[2] - 3, r[1] + r[3] / 2) }
@@ -109,7 +129,10 @@ func glisser(_ a: (Double, Double), _ b: (Double, Double), survol: Double = 0.05
     js("await window.fm1.ctx.karma.vider();")
     attendre(0.15)
 }
-func clic(_ a: (Double, Double), tenue: Double = 0.12) { glisser(a, a, tenue: tenue, pas: 0) }
+func clic(_ a: (Double, Double), tenue: Double = 0.12, drapeaux: NSEvent.ModifierFlags = []) { glisser(a, a, tenue: tenue, pas: 0, drapeaux: drapeaux) }
+func choisies() -> String {
+    return js("return [...document.querySelectorAll('.elu')].filter((e) => e.checkVisibility()).map((e) => (e.dataset.v ? e.dataset.v + '.' : '') + e.dataset.i).join(' ');") as? String ?? "?"
+}
 func piste(_ t: Int) -> String {
     return js("return window.fm1.ctx.karma.etat.pistes[t].pas.slice(0, 16).map((s) => (s.temps === 'note' ? s.notes.join('+') : s.temps === 'liaison' ? '~' : '.')).join(' ').replace(/(^\\.)?( \\.)+$/, '');", ["t": t]) as? String ?? "?"
 }
@@ -190,6 +213,49 @@ for lecture in [false, true] {
     glisser(point(cse(4)), point(cse(8)), drapeaux: [.option])
     dire("vue normale, \(quand) : Option en glissant, une copie", piste(0), ". . . . 60 . . . 60")
 
+    // plusieurs notes à la fois
+    let quatre: [[Any]] = [[0, 60], [2, 62], [4, 64], [8, 67]], QUATRE = "60 . 62 . 64 . . . 67"
+    poser(0, quatre)
+    func prendre() { glisser(point(cse(0)), point(cse(4)), drapeaux: [.command]) }
+    prendre()
+    dire("plusieurs notes, \(quand) : ⌘ en glissant les choisit, sans rien écrire", choisies() + "/" + piste(0), "0 2 4/" + QUATRE)
+    glisser(point(cse(2)), point(cse(4)))
+    dire("plusieurs notes, \(quand) : glisser l’une les déplace toutes", choisies() + "/" + piste(0), "2 4 6/. . 60 . 62 . 64 . 67")
+    raccourci(6, "z")
+    dire("plusieurs notes, \(quand) : un seul ⌘Z", choisies() + "/" + piste(0), "/" + QUATRE)
+    prendre()
+    clic(point(cse(8)), drapeaux: [.command])
+    dire("plusieurs notes, \(quand) : ⌘-clic en ajoute une", choisies() + "/" + piste(0), "0 2 4 8/" + QUATRE)
+    clic(point(cse(2)))
+    dire("plusieurs notes, \(quand) : un clic simple ne supprime rien", choisies() + "/" + piste(0), "/" + QUATRE)
+    js("document.activeElement.blur();")
+    menu.partis = 0
+    raccourci(0, "a")
+    dire("plusieurs notes, \(quand) : ⌘A les prend toutes, le menu ne part pas", choisies() + "/" + String(menu.partis) + "/" + (js("return String(getSelection());") as? String ?? "?"), "0 2 4 8/0/")
+    let haut = point(cse(2))
+    glisser(haut, (haut.0, haut.1 - ligne))
+    dire("plusieurs notes, \(quand) : vers le haut, une ligne pour toutes", piste(0), "62 . 64 . 65 . . . 69")
+    raccourci(6, "z")
+    prendre()
+    glisser(point(cse(0)), point(cse(10)), drapeaux: [.option])
+    dire("plusieurs notes, \(quand) : Option en glissant les copie", piste(0), QUATRE + " . 60 . 62 . 64")
+    raccourci(6, "z")
+    prendre()
+    raccourci(2, "d")
+    dire("plusieurs notes, \(quand) : ⌘D les recopie juste après", choisies() + "/" + piste(0), "8 10 12/60 . 62 . 64 . . . 60 . 62 . 64")
+    raccourci(6, "z")
+    prendre()
+    touche(51, "\u{7f}", [])
+    js("await window.fm1.ctx.karma.vider();"); attendre(0.2)
+    dire("plusieurs notes, \(quand) : la touche Effacer les efface", piste(0), ". . . . . . . . 67")
+    raccourci(6, "z")
+    dire("plusieurs notes, \(quand) : un seul ⌘Z les ramène", piste(0), QUATRE)
+    clic(point("#seq .choix-plusieurs"))
+    glisser(point(cse(2)), point(cse(8)))
+    dire("plusieurs notes, \(quand) : « Sélectionner » puis glisser", choisies() + "/" + piste(0), "2 4 8/" + QUATRE)
+    touche(53, "\u{1b}", []); touche(53, "\u{1b}", [])
+    dire("plusieurs notes, \(quand) : Échap deux fois, plus rien de choisi ni d’allumé", choisies() + "/" + (js("return document.querySelector('#seq .choix-plusieurs').getAttribute('aria-pressed');") as? String ?? "?"), "/false")
+
     // batterie, vue normale
     js("const { ctx } = window.fm1; ctx.choix.choisirPiste(3); await ctx.karma.vider(); for (let i = 0; i < 16; i++) for (const v of [1, 3]) await ctx.karma.reglerPasBatterie(i, v, { actif: false, niveau: 0, repetitions: 0 }); await ctx.karma.vider();")
     attendre(0.6)
@@ -208,6 +274,18 @@ for lecture in [false, true] {
     dire("batterie, \(quand) : Option en glissant, une copie", voie(1), "..x...x.........")
     clic(point(bte(1, 2))); clic(point(bte(1, 6)))
 
+    clic(point(bte(1, 2))); clic(point(bte(3, 5)))
+    glisser(point(bte(1, 0)), point(bte(3, 7)), drapeaux: [.command])
+    dire("batterie, \(quand) : ⌘ en glissant, le rectangle", choisies(), "1.2 3.5")
+    glisser(point(bte(1, 2)), point(bte(1, 6)))
+    dire("batterie, \(quand) : glisser l’une les déplace toutes", voie(1) + "/" + voie(3), "......x........./.........x......")
+    raccourci(6, "z")
+    dire("batterie, \(quand) : un seul ⌘Z", voie(1) + "/" + voie(3), "..x............./.....x..........")
+    glisser(point(bte(1, 0)), point(bte(3, 7)), drapeaux: [.command])
+    clic(point(bte(3, 5)))
+    dire("batterie, \(quand) : un clic simple ne supprime rien", choisies() + "/" + voie(1) + "/" + voie(3), "/..x............./.....x..........")
+    clic(point(bte(1, 2))); clic(point(bte(3, 5)))
+
     // séquenceur en direct
     js("window.fm1.ctx.sequenceur.ouvrir();"); attendre(0.8)
     poser(1, [[4, 62]])
@@ -217,6 +295,12 @@ for lecture in [false, true] {
     dire("séquenceur, \(quand) : glisser la note (piste 2, non choisie)", piste(1), ". . . . . . . . 62")
     glisser(point(bd(1, 8), "bord"), point(bd(1, 10)))
     dire("séquenceur, \(quand) : tirer le bord droit", piste(1), ". . . . . . . . 62 ~ ~")
+    poser(1, [[1, 62], [3, 64], [9, 65]])
+    glisser(point(bd(1, 1)), point(bd(1, 4)), drapeaux: [.command])
+    glisser(point(bd(1, 3)), point(bd(1, 6)))
+    dire("séquenceur, \(quand) : plusieurs notes à la fois", choisies() + "/" + piste(1), "4 6/. . . . 62 . 64 . . 65")
+    touche(53, "\u{1b}", [])
+    dire("séquenceur, \(quand) : Échap les oublie, la vue reste", choisies() + "/" + (js("return document.body.dataset.vue ?? '';") as? String ?? "?"), "/sequenceur")
     let bt = { (v: Int, i: Int) in ".sr-batterie .bt-case[data-v=\"\(v)\"][data-i=\"\(i)\"]" }
     clic(point(bt(1, 2)))
     glisser(point(bt(1, 2)), point(bt(1, 6)))
@@ -225,6 +309,11 @@ for lecture in [false, true] {
     js("window.fm1.ctx.sequenceur.fermer();"); attendre(0.5)
     if lecture { js("await window.fm1.ctx.lecture.arreter();") }
 }
+// témoin : dans une saisie, ⌘A n'est pas pour la grille ; le menu (ou WebKit) sélectionne le texte
+js("document.querySelector('.barre .bpm').focus();")
+menu.partis = 0
+raccourci(0, "a")
+dire("témoin : dans le champ du tempo, ⌘A reste celui du Mac", choisies() + "/" + String(menu.partis), "/1")
 let erreurs = js("return document.querySelector('#messages')?.innerText ?? '';") as? String ?? ""
 print("messages à l’écran : \(erreurs.replacingOccurrences(of: "\n", with: " | "))")
 fin(rates == 0 ? "tout passe" : "\(rates) ratés", rates == 0 ? 0 : 1)

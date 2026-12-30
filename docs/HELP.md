@@ -12,7 +12,7 @@ In orange: what you touch.
 
 ## Loop, song or chain?
 
-Three ways to play what you made.
+Three ways to play what you made. In KarMAC, choose LOOP or SONG next to **Lecture**.
 
 ![Loop, song or chain?](captures/aide-2.en.png)
 

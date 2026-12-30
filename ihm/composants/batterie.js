@@ -5,11 +5,15 @@ import {
   COULEURS, borne, dire, feuille, h, menage, notesDe, planifier, popoverAncre, pret, reglagesSequence, suivreJumeau, transaction,
 } from './jeu-commun.js';
 import { court, lier, siCoupe } from './bulle.js';
+import { poserTexte } from '../texte.js';
 import { LIGNES, enMarche, reprendre } from './pave.js';
+import { caseProche, consigne, creerLot, direEnPhrases, saut } from './plusieurs.js';
 
 const NOMS_NIVEAUX = ['Normal', 'Ghost', 'Doux', 'Fort'];
 const NOMS_CONDITIONS = ['Toujours', 'Remplissage seulement', 'Hors remplissage'];
-const OUTILS = [['poser', 'Poser'], ['niveau', 'Niveau'], ['rat', 'Répétitions']];
+const OUTILS = [['poser', 'Poser'], ['niveau', 'Niveau'], ['rat', 'Répétitions'], ['plusieurs', 'Sélectionner']];
+const cle = (v, i) => `${v}.${i}`;                  // une case : son, pas
+const casier = (c) => c.split('.').map(Number);
 const INVITATION = 'Clique dans une case pour poser une frappe, glisse pour en poser plusieurs. Glisse une frappe pour la déplacer (avec Option : la copier)';
 // `direct` (le séquenceur en direct, sequenceur.js) : toujours visible, les 16 sons d'un seul bloc dans l'ordre
 // `ordre`, outils de ligne au survol ; la tête de lecture est donnée
@@ -29,7 +33,8 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
 
   const info = h('span', { class: 'sq-info' });
   const outils = h('span', { class: 'bt-outils', role: 'group', 'aria-label': 'Ce que fait le clic' },
-    ...OUTILS.map(([k, t]) => h('button', { type: 'button', class: 'btn mini', 'data-outil': k, onclick: () => { outil = k; marquerOutil(); } }, t)));
+    ...OUTILS.map(([k, t]) => h('button', { type: 'button', class: 'btn mini', 'data-outil': k, onclick: () => { if (k !== 'plusieurs') outil = k; choix.choisirPlusieurs(k === 'plusieurs' && !choix.plusieurs); marquerOutil(); } }, t)));
+  lier(outils.querySelector('[data-outil="plusieurs"]'), 'plusieurs', { bouton: false });
   const effacer = h('button', { type: 'button', class: 'btn mini sq-effacer', onclick: effacerTout }, 'Effacer la séquence');
   const grille = h('div', { class: 'bt-grille', role: 'grid', 'aria-label': 'Séquence de batterie' });
   const bas = h('div', { class: 'sq-champs bt-bas', popover: 'manual', role: 'dialog', 'aria-label': 'Réglages du pas choisi' });
@@ -46,7 +51,7 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
   } else el.append(h('header', {}, titre, lier(titre, 'sequence-batterie'), info, outils, voirReglages, effacer), reglages.zone, bas, grille);
   el.style.setProperty('--trk', COULEURS[T]);
   racine.append(el);
-  const marquerOutil = () => outils.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.outil === outil));
+  const marquerOutil = () => outils.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.outil === (choix.plusieurs ? 'plusieurs' : outil)));
   marquerOutil();
 
 
@@ -55,6 +60,16 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
   const lePas = (i) => laPiste()?.pas[i];
   const caseDe = (v, i) => grille.querySelector(`[data-v="${v}"][data-i="${i}"]`);
   const tous = () => Array.from({ length: longueur() }, (_, i) => i);
+
+  /* ---- plusieurs frappes à la fois ---- */
+  const lot = creerLot(ctx, m, {
+    grille, direct, piste: () => T, mot: ['frappe', 'frappes'], redessiner: () => bientot(),
+    tout: () => frappesEntre([0, 0], [ordre.length - 1, longueur() - 1]),
+    donner: () => viserLot(),
+  });
+  // Les frappes du rectangle, par rang de ligne et pas.
+  const frappesEntre = ([r0, i0], [r1, i1]) => ordre.slice(Math.min(r0, r1), Math.max(r0, r1) + 1)
+    .flatMap((v) => tous().slice(Math.min(i0, i1), Math.max(i0, i1) + 1).filter((i) => lePas(i)?.voies[v].actif).map((i) => cle(v, i)));
 
   function construire() {
     const n = longueur();
@@ -90,23 +105,29 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     if (avaitFocus) caseDe(focus.v, focus.i)?.focus();
   }
 
+  const entre = (x, a, b) => x >= Math.min(a, b) && x <= Math.max(a, b);
+  const dansZone = (v, i) => { const [w, j] = casier(geste.a); return entre(ordre.indexOf(v), ordre.indexOf(geste.de.v), ordre.indexOf(w)) && entre(i, geste.de.i, j); };
   function dessiner(c) {
     const v = Number(c.dataset.v);
     const i = Number(c.dataset.i);
     const f = lePas(i)?.voies[v];
     const on = Boolean(f?.actif);
-    c.className = `bt-case${i % 4 === 0 ? ' temps' : ''}${i % 16 === 0 ? ' mesure' : ''}${on ? ` on n${f.niveau}` : ''}${tete === i ? ' tete' : ''}${choix.pas === i ? ' choisi' : ''}${geste?.bouge ? `${geste.vers === c ? ' cible' : ''}${geste.de.v === v && geste.de.i === i ? ' tenue' : ''}` : ''}`;
+    const ici = cle(v, i);
+    const elu = lot.a(ici);
+    c.className = `bt-case${i % 4 === 0 ? ' temps' : ''}${i % 16 === 0 ? ' mesure' : ''}${on ? ` on n${f.niveau}` : ''}${tete === i ? ' tete' : ''}${choix.pas === i ? ' choisi' : ''}${elu ? ' elu' : ''}${geste?.cibles ? `${geste.cibles.has(ici) ? ' cible' : ''}${geste.prises.includes(ici) ? ' tenue' : ''}` : ''}${geste?.choisir && geste.bouge && dansZone(v, i) ? ' zone' : ''}`;
     c.textContent = on && f.repetitions ? String(f.repetitions + 1) : '';
     c.setAttribute('aria-label', `${VOIES_BATTERIE[v].nom}, pas ${i + 1} : ${!on ? 'vide' : `frappe, niveau ${NOMS_NIVEAUX[f.niveau].toLowerCase()}${f.repetitions ? `, ${f.repetitions + 1} répétitions` : ''}`}`);
-    c.setAttribute('aria-selected', on);
+    if (elu) c.setAttribute('aria-label', `${c.getAttribute('aria-label')}, sélectionnée`);
+    c.setAttribute('aria-selected', elu || on);
   }
 
   function rendre() {
     el.hidden = !direct && choix.piste !== T;
     grille.inert = !pret(ctx);
     if (!pret(ctx)) { detail = false; choix.choisirPas(null); grille.querySelectorAll('.choisi').forEach((c) => c.classList.remove('choisi')); }
-    if (el.hidden || !pret(ctx)) { popoverAncre(bas, false); return; }
+    if (el.hidden || !pret(ctx)) { popoverAncre(bas, false); if (!direct) direInfo(); return; }
     construire();
+    lot.garder((c) => { const [v, i] = casier(c); return i < longueur() && Boolean(lePas(i)?.voies[v].actif); });
     grille.querySelectorAll('.bt-case').forEach(dessiner);
     if (tous().some((i) => lePas(i)?.voies.some((x) => x.actif))) delete grille.dataset.vide;
     else grille.dataset.vide = INVITATION;
@@ -117,7 +138,12 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     dessinerBas();
     const i = enCours();
     popoverAncre(bas, detail && i !== null, i === null ? null : caseDe(0, i), el);
-    info.textContent = `Boucle de ${longueur()} pas${karma.etat.transport.joue ? (ctx.miroir?.cale ? ' · en lecture' : ' · tête de lecture approximative') : ''}`;
+    marquerOutil();
+    direInfo();
+  }
+  function direInfo() {
+    poserTexte(effacer, lot.n ? `Effacer ${lot.n > 1 ? `les ${lot.mots}` : 'la frappe'}` : 'Effacer la séquence');
+    direEnPhrases(info, consigne(ctx) ?? [`Boucle de ${longueur()} pas`, ...(karma.etat.transport.joue ? [ctx.miroir?.cale ? '· en lecture' : '· tête de lecture approximative'] : [])]);
   }
   const bientot = planifier(rendre);
 
@@ -157,27 +183,62 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     t.finir();
     bientot();
   }
-  // Glisser une frappe : elle part sur la case lâchée ; si une frappe y est déjà, les deux échangent (une seule annulation).
-  function deplacer(de, vers) {
-    const f = lePas(de.i)?.voies[de.v];
-    if (!f?.actif || !lePas(vers.i) || (de.v === vers.v && de.i === vers.i)) return;
-    const t = transaction(ctx, `Déplacer (${VOIES_BATTERIE[de.v].nom})`, T, [...new Set([de.i, vers.i])]);
-    const frappe = (x) => (x?.actif ? { actif: true, niveau: x.niveau, repetitions: x.repetitions } : { actif: false, niveau: 0, repetitions: 0 });
-    const [ici, la] = [frappe(f), frappe(lePas(vers.i).voies[vers.v])];
-    frapper(de.v, de.i, la);
-    frapper(vers.v, vers.i, ici);
+  const frappeDe = (cle) => { const [v, i] = casier(cle); const x = lePas(i)?.voies[v]; return x?.actif ? { actif: true, niveau: x.niveau, repetitions: x.repetitions } : { actif: false, niveau: 0, repetitions: 0 }; };
+  // `d` = [lignes, pas], ramené à ce qui tient dans la grille pour toutes les frappes.
+  const bornerLot = (cles, [dv, di]) => {
+    const [rangs, pas] = [cles.map((c) => ordre.indexOf(casier(c)[0])), cles.map((c) => casier(c)[1])];
+    return [borne(dv, -Math.min(...rangs), ordre.length - 1 - Math.max(...rangs)), borne(di, -Math.min(...pas), longueur() - 1 - Math.max(...pas))];
+  };
+  const decalee = (c, [dv, di]) => { const [v, i] = casier(c); return cle(ordre[ordre.indexOf(v) + dv], i + di); };
+  // Des frappes changent de place d'un bloc ; celles qu'elles recouvrent prennent la place libérée. `copie` : les originales
+  // restent, ce qui est recouvert disparaît. Une seule annulation. -> le déplacement fait, ou null
+  function decaler(cles, voulu, copie) {
+    if (!cles.length) return null;
+    const d = bornerLot(cles, voulu);
+    if (!d[0] && !d[1]) return null;
+    const parOrdre = (a, b) => { const [[v, i], [w, j]] = [casier(a), casier(b)]; return ordre.indexOf(v) - ordre.indexOf(w) || i - j; };
+    const pris = cles.toSorted(parOrdre);
+    const venue = new Map(pris.map((c) => [decalee(c, d), c]));      // case -> celle dont elle prend la frappe
+    if (!copie) {
+      const couvertes = [...venue.keys()].filter((c) => !pris.includes(c));
+      pris.filter((c) => !venue.has(c)).forEach((c, x) => venue.set(c, couvertes[x]));
+    }
+    const apres = [...venue].map(([c, de]) => [...casier(c), frappeDe(de), frappeDe(c)]).filter(([, , a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+    const quoi = copie ? 'Copier' : 'Déplacer';
+    const t = transaction(ctx, `${quoi} (${pris.length > 1 ? `${pris.length} frappes` : VOIES_BATTERIE[casier(pris[0])[0]].nom})`, T, [...new Set(apres.map(([, i]) => i))]);
+    for (const [v, i, f] of apres) frapper(v, i, f);
+    t.finir();
+    bientot();
+    return d;
+  }
+
+  /* ---- le lot entier, une seule annulation ---- */
+  function decalerLot(voulu, copie = false) {
+    const cles = [...lot.cles];
+    const d = decaler(cles, voulu, copie);
+    if (d) lot.poser(cles.map((c) => decalee(c, d)));
+    return d;
+  }
+  function surLot(libelle, change) {
+    const cles = [...lot.cles].map(casier);
+    const premiere = lePas(cles[0][1]).voies[cles[0][0]];
+    const t = transaction(ctx, `${libelle} ${lot.mots}`, T, [...new Set(cles.map(([, i]) => i))]);
+    const voulu = change(premiere);
+    for (const [v, i] of cles) frapper(v, i, voulu);
     t.finir();
     bientot();
   }
-  // Option en glissant : la frappe est copiée sur la case lâchée, l'originale reste.
-  function copier(de, vers) {
-    const f = lePas(de.i)?.voies[de.v];
-    if (!f?.actif || !lePas(vers.i) || (de.v === vers.v && de.i === vers.i)) return;
-    const t = transaction(ctx, `Copier (${VOIES_BATTERIE[de.v].nom})`, T, [vers.i]);
-    frapper(vers.v, vers.i, { actif: true, niveau: f.niveau, repetitions: f.repetitions });
-    t.finir();
-    bientot();
+  function effacerLot() { surLot('Effacer', () => ({ actif: false, niveau: 0, repetitions: 0 })); lot.vider(); }
+  // Juste après : un temps, une mesure… plus loin, pour retomber en rythme.
+  function doublerLot() {
+    const pas = [...lot.cles].map((c) => casier(c)[1]);
+    const [de, a] = [Math.min(...pas), Math.max(...pas) + 1];
+    const d = saut(a - de);
+    if (a + d > longueur()) { ctx.dire(`Pas la place de copier ${lot.n > 1 ? 'ces frappes' : 'cette frappe'} juste après\u00a0: la boucle s’arrête là.`); return; }
+    if (decalerLot([0, d], true)) viserLot();
   }
+  const viserLot = () => { const [v, i] = casier([...lot.cles][0]); viser(v, i, true); };
+
   function appliquer(v, i, quoi, valeur) {
     const f = lePas(i)?.voies[v];
     if (!f) return;
@@ -202,45 +263,86 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     const i = Number(c.dataset.i);
     viser(v, i, true);
     if (!lePas(i)) return;
+    let calme = false;                                 // un lot est choisi : ce clic, ailleurs, ne fait que désélectionner
+    if (e.button === 0 && (direct || !e.shiftKey)) {
+      const ici = cle(v, i);
+      if (e.metaKey || (choix.plusieurs && !lot.a(ici))) {       // choisir : rien ne s'écrit ; avec ⌘, en plus de ce qui l'est déjà
+        lacherPas();
+        grille.setPointerCapture(e.pointerId);
+        geste = { choisir: true, de: { v, i }, a: ici, plus: e.metaKey ? [...lot.cles] : [], avecCmd: e.metaKey, bouge: false };
+        return;
+      }
+      if (lot.a(ici)) { lacherPas(); grille.setPointerCapture(e.pointerId); geste = { de: { v, i }, vers: c, prises: [...lot.cles], dedans: true }; return; }
+      calme = lot.n > 0;
+      lot.vider();
+      if (calme && (!lePas(i).voies[v].actif || (outil !== 'poser' && !e.altKey))) return;
+    } else lot.vider();
     const quoi = e.button === 2 ? 'niveau' : !direct && e.altKey ? 'rat' : outil;
     if (!direct && e.shiftKey) { ouvrirPas(i); return; }
     detail = false;
     grille.setPointerCapture(e.pointerId);
     // une frappe déjà là : glissée, elle se déplace (Option : elle se copie) ; lâchée sur place, elle est retirée (Option : répétitions)
-    if ((quoi === 'poser' || (quoi === 'rat' && e.altKey)) && e.button === 0 && lePas(i).voies[v].actif) { geste = { de: { v, i }, vers: c, quoi }; return; }
-    geste = { quoi, valeur: !lePas(i).voies[v].actif, t: transaction(ctx, `Frappes (${VOIES_BATTERIE[v].nom})`, T, tous()), vus: new Set([`${v}.${i}`]) };
+    if ((quoi === 'poser' || (quoi === 'rat' && e.altKey)) && e.button === 0 && lePas(i).voies[v].actif) { geste = { de: { v, i }, vers: c, quoi, calme, prises: [cle(v, i)] }; return; }
+    geste = { quoi, valeur: !lePas(i).voies[v].actif, t: transaction(ctx, `Frappes (${VOIES_BATTERIE[v].nom})`, T, tous()), vus: new Set([cle(v, i)]) };
     appliquer(v, i, quoi, geste.valeur);
   });
   m.ecouter(grille, 'pointermove', (e) => {
     if (!geste) return;
+    if (geste.choisir) {
+      const p = caseProche(grille, e);
+      const ici = p && cle(Number(p.dataset.v), Number(p.dataset.i));
+      if (!p || ici === geste.a) return;
+      Object.assign(geste, { a: ici, bouge: true });
+      const [v, i] = casier(ici);
+      const de = [ordre.indexOf(geste.de.v), geste.de.i];
+      const prises = frappesEntre(de, [ordre.indexOf(v), i]);
+      if (geste.plus.length) lot.poser([...geste.plus, ...prises]); else lot.etendre(de, prises);
+      bientot();
+      return;
+    }
     const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bt-case');
     if (!c || !grille.contains(c)) return;
     if (geste.de) {
       grille.classList.toggle('copie', e.altKey);
       if (c === geste.vers) return;
-      const avant = geste.vers;
       geste.vers = c;
       geste.bouge = true;
-      [caseDe(geste.de.v, geste.de.i), avant, c].forEach(dessiner);
+      geste.d = bornerLot(geste.prises, ecart(geste));
+      geste.cibles = new Set(geste.prises.map((x) => decalee(x, geste.d)));
+      bientot();
       return;
     }
-    const cle = `${c.dataset.v}.${c.dataset.i}`;
-    if (geste.vus.has(cle)) return;
-    geste.vus.add(cle);
+    const ici = cle(c.dataset.v, c.dataset.i);
+    if (geste.vus.has(ici)) return;
+    geste.vus.add(ici);
     appliquer(Number(c.dataset.v), Number(c.dataset.i), geste.quoi, geste.valeur);
   });
+  // de la case prise à la case visée : [lignes, pas]
+  const ecart = ({ de, vers }) => [ordre.indexOf(Number(vers.dataset.v)) - ordre.indexOf(de.v), Number(vers.dataset.i) - de.i];
   const finGeste = (e) => {
     const g = geste;
     geste = null;
     if (!g) return;
+    if (g.choisir) {
+      // sans glisser : ⌘ ajoute ou retire cette frappe, « Sélectionner » ne garde qu'elle
+      const la = lePas(g.de.i)?.voies[g.de.v].actif ? [cle(g.de.v, g.de.i)] : [];
+      if (g.bouge) viser(...casier(g.a), true);
+      else if (e?.type === 'pointerup') { if (!g.avecCmd) lot.poser(la); else if (la.length) lot.basculer(la[0]); }
+      bientot();
+      return;
+    }
     if (!g.de) { g.t.finir(); return; }
     grille.querySelectorAll('.cible, .tenue').forEach((c) => c.classList.remove('cible', 'tenue'));
     grille.classList.remove('copie');
     if (e?.type !== 'pointerup') return;
-    if (!g.bouge) { unGeste(g.de.v, g.de.i, g.quoi); return; }
-    const vers = { v: Number(g.vers.dataset.v), i: Number(g.vers.dataset.i) };
-    (e.altKey ? copier : deplacer)(g.de, vers);
-    viser(vers.v, vers.i, true);
+    bientot();
+    if (!g.bouge) {
+      if (g.dedans) lot.poser(choix.plusieurs ? [cle(g.de.v, g.de.i)] : []);
+      else if (!g.calme) unGeste(g.de.v, g.de.i, g.quoi);
+      return;
+    }
+    const d = (g.dedans ? decalerLot(ecart(g), e.altKey) : decaler(g.prises, ecart(g), e.altKey)) ?? [0, 0];
+    viser(...casier(decalee(cle(g.de.v, g.de.i), d)), true);
   };
   m.ecouter(grille, 'pointerup', finGeste);
   m.ecouter(grille, 'pointercancel', finGeste);
@@ -253,6 +355,18 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     c?.setAttribute('tabindex', '0');
     if (donner) c?.focus({ preventScroll: true });
   }
+  const FLECHES = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+  // Un lot est choisi : la touche vaut pour lui. -> false si elle n'est pas pour lui
+  function clavierDuLot(e) {
+    if (e.altKey && FLECHES[e.key]) { if (decalerLot(FLECHES[e.key])) viserLot(); return true; }
+    const f = {
+      Delete: effacerLot, Backspace: effacerLot, Enter: () => lot.vider(),
+      v: () => surLot('Niveau :', (p) => ({ actif: true, niveau: (p.niveau + 1) % NIVEAUX.length })),
+      r: () => surLot('Répétitions :', (p) => ({ actif: true, repetitions: (p.repetitions + 1) % 4 })),
+    }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    f?.();
+    return Boolean(f);
+  }
   m.ecouter(grille, 'keydown', (e) => {
     const c = e.target.closest('.bt-case');
     if (!c) return;
@@ -261,19 +375,32 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
     const n = longueur();
     if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'd') {       // la même frappe au pas suivant
       e.preventDefault();
-      if (!pret(ctx) || e.repeat || !lePas(i)?.voies[v].actif) return;
+      if (!pret(ctx) || e.repeat) return;
+      if (lot.n) { doublerLot(); return; }
+      if (!lePas(i)?.voies[v].actif) return;
       if (i + 1 >= n) ctx.dire('Pas la place de copier cette frappe juste après\u00a0: la boucle s’arrête là.');
-      else { copier({ v, i }, { v, i: i + 1 }); viser(v, i + 1, true); }
+      else { decaler([cle(v, i)], [0, 1], true); viser(v, i + 1, true); }
       return;
     }
     if (e.metaKey || e.ctrlKey) return;
     const rang = ordre.indexOf(v);
+    if (e.shiftKey && !e.altKey && FLECHES[e.key]) {   // Maj et flèches : le lot s'étend
+      e.preventDefault();
+      if (!pret(ctx)) return;
+      const de = lot.depuis([rang, i]);
+      const vers = [borne(rang + FLECHES[e.key][0], 0, ordre.length - 1), borne(i + FLECHES[e.key][1], 0, n - 1)];
+      lacherPas();
+      viser(ordre[vers[0]], vers[1], true);
+      lot.etendre(de, frappesEntre(de, vers));
+      return;
+    }
+    if (lot.n && pret(ctx) && clavierDuLot(e)) { e.preventDefault(); return; }
     if (e.altKey) {                                    // Option et flèches : la frappe change de place, le focus la suit
-      const d = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+      const d = FLECHES[e.key];
       if (!d) return;
       e.preventDefault();
-      const vers = { v: ordre[borne(rang + d[0], 0, ordre.length - 1)], i: borne(i + d[1], 0, n - 1) };
-      if (pret(ctx) && lePas(i)?.voies[v].actif) { deplacer({ v, i }, vers); viser(vers.v, vers.i, true); }
+      const la = pret(ctx) && lePas(i)?.voies[v].actif && decaler([cle(v, i)], d);
+      if (la) viser(...casier(decalee(cle(v, i), la)), true);
       return;
     }
     const aller = (dv, di) => viser(ordre[borne(rang + dv, 0, ordre.length - 1)], borne(i + di, 0, n - 1), true);
@@ -286,13 +413,15 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
       Delete: () => { if (lePas(i)?.voies[v].actif) unGeste(v, i, 'poser'); },
     };
     const f = gestes[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-    if (!f) return;
+    if (!f) return;                                    // une note jouée au clavier du Mac laisse le lot tel quel
     e.preventDefault();
+    lot.vider();
     f();
   });
 
   async function effacerTout() {
     if (!pret(ctx)) return;
+    if (lot.n) { effacerLot(); return; }
     const ok = await ctx.confirmer({
       titre: 'Effacer la séquence de batterie ?',
       texte: `Les ${longueur()} pas de la boucle seront vidés (frappes, réglages de pas et verrous). Cmd+Z les ramène.`,
@@ -324,7 +453,9 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
   champs.append(h('button', { type: 'button', class: 'btn mini', onclick: () => fermerPas() }, 'Fermer le pas'));
   bas.append(champs);
   m.ecouter(bas, 'keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); fermerPas(); } });
-  function ouvrirPas(i) { detail = true; choix.choisirPas(i); bientot(); }
+  // Un lot commence : plus de pas choisi, ses réglages se referment.
+  function lacherPas() { detail = false; choix.choisirPas(null); }
+  function ouvrirPas(i) { lot.vider(); detail = true; choix.choisirPas(i); bientot(); }
   function fermerPas() { detail = false; choix.choisirPas(null); bientot(); }
   let reglage = null;
   const enCours = () => (choix.piste === T && choix.pas !== null && choix.pas < longueur() && lePas(choix.pas) ? choix.pas : null);
@@ -364,6 +495,7 @@ export function monter(racine, ctx, { direct = false, ordre = VOIES_BATTERIE.map
   m.ajouter(karma.sur('change', (c) => {
     if (c.portee === 'pas' && c.piste !== T) return;
     if (c.portee === 'param' && c.piste !== T) return;
+    if (c.portee === 'pas' && c.origine === 'histoire') lot.vider();
     if (c.portee === 'connexion') forme = 0;
     bientot();
   }));

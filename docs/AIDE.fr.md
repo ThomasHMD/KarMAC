@@ -12,7 +12,7 @@ En orange : ce que tu touches.
 
 ## Boucle, chanson ou chaîne ?
 
-Trois façons de jouer ce que tu as fait.
+Trois façons de jouer ce que tu as fait. Dans KarMAC, LOOP et SONG se choisissent à côté de Lecture.
 
 ![Boucle, chanson ou chaîne ?](captures/aide-2.fr.png)
 

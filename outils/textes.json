@@ -3060,6 +3060,19 @@
     ]
   },
   "modules": {
+    "mode-lecture": {
+      "titre": "LOOP ou SONG",
+      "quoi": "Ce que joue Lecture. LOOP : ta boucle, sans fin. SONG : toute la chanson, une fois.",
+      "essayer": "Musique arrêtée, clique SONG, puis Lecture.",
+      "attention": "Rien ne part au clic : le mode change, c’est tout.",
+      "machine": "HOME, SAVE, puis OCT−"
+    },
+    "plusieurs": {
+      "titre": "Plusieurs notes à la fois",
+      "quoi": "Glisse sur des notes pour les choisir, puis glisse l’une d’elles : elles bougent toutes. Option les copie, Suppr les efface, ⌘D les recopie juste après.",
+      "essayer": "Sans ce bouton, garde ⌘ enfoncé et glisse. ⌘-clic ajoute ou retire une note, ⌘A les prend toutes.",
+      "attention": "Tant qu’il est allumé, un clic ne pose pas de note. Échap l’éteint."
+    },
     "pas-velocite": {
       "titre": "Vélocité",
       "quoi": "La force de la note, de 1 à 127. Plus elle est haute, plus la note sonne fort.",
@@ -3197,7 +3210,7 @@
     "sequence": {
       "titre": "Séquence",
       "quoi": "Les notes que la piste rejoue en boucle, une case par pas. Un clic pose ou retire la note, un clic droit ou Maj-clic ouvre ses réglages.",
-      "essayer": "Glisse une note de côté pour la déplacer, vers le haut ou le bas pour changer sa hauteur. Tire son bord droit pour l’allonger.",
+      "essayer": "Glisse une note de côté pour la déplacer, vers le haut ou le bas pour changer sa hauteur. Tire son bord droit pour l’allonger. Avec ⌘, glisse sur plusieurs notes pour les bouger ensuite d’un coup.",
       "attention": "Jouer n’écrit rien dans les cases. Pour ça, clic droit sur un pas, puis allume {Écrire en jouant}.",
       "machine": "maintiens SEQ, les 16 touches blanches deviennent les pas",
       "source": "GUIDE §10 ; appli : README"
@@ -3255,7 +3268,7 @@
     "sequence-batterie": {
       "titre": "Séquence de la batterie",
       "quoi": "La grille du rythme : une ligne par son, une case par pas. Clique pour poser ou retirer une frappe, glisse sur des cases vides pour en poser plusieurs.",
-      "essayer": "Glisse une frappe pour la déplacer. Clic droit pour changer sa force, Option-clic pour la répéter.",
+      "essayer": "Glisse une frappe pour la déplacer. Clic droit pour changer sa force, Option-clic pour la répéter. Avec ⌘, glisse sur plusieurs frappes pour les bouger ensuite d’un coup.",
       "attention": "Maj-clic ouvre les réglages du pas. Ils changent ses 16 sons à la fois, pas seulement celui que tu as cliqué.",
       "machine": "piste 4, maintiens SEQ, les 16 touches blanches deviennent les pas",
       "source": "GUIDE §7, §10 ; composants/batterie.js"
@@ -3263,7 +3276,7 @@
     "sequenceur": {
       "titre": "Séquenceur en direct",
       "quoi": "Les quatre pistes d’un coup, à corriger pendant qu’elles jouent. Il remplace la moitié basse de l’écran, sans rien changer dessous.",
-      "essayer": "Clique pour poser une note, glisse-la pour la déplacer (avec Option : la copier), tire son bord droit pour l’allonger. Ou enregistre une piste au clavier MIDI : chaque note tombe sur le pas le plus proche.",
+      "essayer": "Clique pour poser une note, glisse-la pour la déplacer (avec Option : la copier), tire son bord droit pour l’allonger. Avec ⌘, glisse sur plusieurs notes pour les bouger ensuite d’un coup. Ou enregistre une piste au clavier MIDI : chaque note tombe sur le pas le plus proche.",
       "attention": "Enregistrer demande la Synchro et une lecture lancée depuis l’appli. Échap referme la vue.",
       "machine": "REC sur le FM-1 enregistre aussi ce que tu joues ici.",
       "source": "composants/sequenceur.js"
@@ -3490,8 +3503,8 @@
     },
     "wav": {
       "titre": "Enregistrer le son",
-      "quoi": "Fait un fichier WAV sur le Mac de ce que sort le FM-1 : en jouant, ou piste par piste.",
-      "essayer": "Ouvre {WAV}, clique {Ce que je joue}, joue, puis reclique pour arrêter.",
+      "quoi": "Fait un fichier WAV sur le Mac : ce que tu joues, ta chanson d’un coup sans la jouer, ou piste par piste.",
+      "essayer": "Ouvre {WAV} et clique {La chanson, d’un coup}. {Avant} et {Après} gardent des secondes où l’on entend la Texture.",
       "attention": "Ce n’est pas le bouton {Enregistrer} du séquenceur, qui écrit des notes dans la séquence.",
       "source": "appli : README ; composants/wav.js"
     },

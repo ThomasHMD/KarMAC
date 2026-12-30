@@ -23,25 +23,34 @@
   .menu-wav.menu-ranger:popover-open { display: flex; flex-direction: column; gap: 0.625rem; }
   .menu-wav :is(h2, h3, p) { margin: 0; line-height: 1.35; text-wrap: pretty; }
   .menu-wav h3 { font-size: var(--t-val); color: var(--fg); }
-  .menu-wav section { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: start; gap: 0.375rem 0.75rem; padding-block-start: 0.625rem; border-block-start: 1px solid var(--line); }
+  .menu-wav section { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: start; gap: 0.375rem 0.75rem; padding-block-start: 0.625rem; border-block-start: 1px solid var(--line); }
   .menu-wav section > .btn { min-block-size: 2rem; font-weight: 600; border-color: var(--fg3); }
   .menu-wav .btn[aria-disabled="true"] { opacity: 0.45; }
   .wav-alerte { color: var(--warn); }
   .menu-wav .wav-alerte:empty { display: none; }
   .wav-reglage { grid-column: 2; display: flex; align-items: center; gap: 0.75rem; }
-  .wav-boucles { display: flex; align-items: center; gap: 0.25rem; margin: 0; padding: 0; border: 0; }
-  .wav-boucles legend { float: inline-start; margin-inline-end: 0.5rem; padding: 0; color: var(--fg3); }
-  .wav-boucles label { display: grid; place-items: center; min-inline-size: 2rem; min-block-size: 1.625rem; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
-  .wav-boucles input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
-  .wav-boucles label:has(:checked) { border-color: var(--fg); background: var(--s3); color: var(--fg); }
-  .wav-boucles label:has(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 1px; }
-  .wav-boucles:disabled label { opacity: 0.45; cursor: default; }
-  .wav-duree { color: var(--fg3); font-size: var(--t-val); }
+  .wav-choix { display: flex; align-items: center; gap: 0.25rem; margin: 0; padding: 0; border: 0; }
+  /* pas de <legend> : dans WebKit, il passe au-dessus des choix, même flottant */
+  .wav-choix-titre { margin-inline-end: 0.5rem; color: var(--fg3); }
+  .wav-blancs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.75rem; }
+  .wav-blancs .wav-choix-titre { min-inline-size: 2.25rem; }
+  .wav-blancs .wav-total { grid-area: 1 / 2 / span 2; }
+  .wav-dit-blancs { grid-column: 2; color: var(--fg3); }
+  .wav-dit-blancs:empty { display: none; }
+  .wav-choix label { display: grid; place-items: center; min-inline-size: 2rem; min-block-size: 1.625rem; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
+  .wav-choix input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
+  .wav-choix label:has(:checked) { border-color: var(--fg); background: var(--s3); color: var(--fg); }
+  .wav-choix label:has(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .wav-choix:disabled label { opacity: 0.45; cursor: default; }
+  .wav-duree, .wav-total { color: var(--fg3); font-size: var(--t-val); }
   .wav-tete { display: flex; align-items: center; justify-content: space-between; padding-block-start: 0.625rem; border-block-start: 1px solid var(--line); }
   .wav-prises { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem 0.75rem; margin: 0; padding: 0; list-style: none; }
   .wav-prises li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
   .wav-nom { color: var(--fg); overflow-wrap: anywhere; }
   .wav-long { color: var(--fg3); font-variant-numeric: tabular-nums; }
+  .wav-dossier { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; color: var(--fg3); }
+  .wav-dossier[hidden] { display: none; }
+  .wav-chemin { color: var(--fg2); overflow-wrap: anywhere; }
   .wav-vide { color: var(--fg3); }
   .wav-vide[hidden] { display: none; }
 

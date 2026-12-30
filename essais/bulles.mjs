@@ -244,9 +244,10 @@ try {
   const manquants = await js(() => window.fm1.ctx.bulles.manquants());
   verifier('chaque module affiché a son texte', !manquants.length, manquants.join());
   const attendus = await js(async () => Object.keys((await import('./catalogue.js')).MODULES));
-  // le bouton micro n'existe que refusé ; le processeur est masqué dans une barre étroite
+  // le bouton micro n'existe que refusé ; le processeur est masqué dans une barre étroite ; LOOP | SONG, si KARMA dit son mode
+  const sansMode = await js(() => window.fm1.ctx.karma.etat.modeChanson === null);
   const masque = await js(() => getComputedStyle(document.querySelector('.cpu')).display === 'none');
-  const absents = attendus.filter((x) => !vus.has(x) && x !== 'micro' && !(x === 'processeur' && masque));
+  const absents = attendus.filter((x) => !vus.has(x) && x !== 'micro' && !(x === 'processeur' && masque) && !(x === 'mode-lecture' && sansMode));
   verifier('chaque module de MODULES est à l’écran', !absents.length, absents.join());
 
   /* ---- une seule aide : plus de bande, et tout ce qui y parlait a sa bulle ou celle de son titre ---- */

@@ -293,9 +293,9 @@ const PARTIES = {
       await b.montrer(); await attendre(3500);
       const la = await b.page.eval(() => ({
         mot: document.querySelector('.pl-mot').textContent, places: document.querySelectorAll('.pl-place').length, garder: document.querySelector('.mx-garder').checkVisibility(),
-        charger: document.querySelector('.mx-charger')?.checkVisibility(), songs: document.querySelectorAll('.mx-mettre-song').length, cartes: document.querySelectorAll('.ch-carte svg').length, barre: document.querySelector('.btn.lecture').textContent,
+        charger: document.querySelector('.mx-charger')?.checkVisibility(), songs: document.querySelectorAll('.mx-mettre-song').length, cartes: document.querySelectorAll('.ch-carte svg').length, barre: document.querySelector('.btn.lecture').textContent, mode: document.querySelector('.mode-lecture').checkVisibility(),
       }));
-      ok(/après la mise à jour de KARMA/.test(la.mot) && !la.places && !la.songs && la.garder && la.charger && la.cartes === 3 && la.barre === '▶ Lecture', `${quoi} : la fenêtre d’avant (${JSON.stringify(la)})`);
+      ok(/après la mise à jour de KARMA/.test(la.mot) && !la.places && !la.songs && la.garder && la.charger && la.cartes === 3 && la.barre === '▶ Lecture' && !la.mode, `${quoi} : la fenêtre d’avant (${JSON.stringify(la)})`);
       await b.retoucher(5); await attendre(6500);
       ok(!(await b.message()) && !(await b.trames()).length && !(await b.ecrits()).some((n) => /chanson/.test(n)), `${quoi} : aucun message d’erreur, rien ne se garde seul (${await b.message()})`);
       ok(!b.page.erreurs.length, `${quoi} : aucune erreur (${b.page.erreurs[0]})`);
@@ -659,22 +659,59 @@ const PARTIES = {
     }
   },
 
+  /* ---- SONG choisi dans la barre, l'ordre ne joue qu'une boucle vide ---- */
+  async sansOrdre(ok) {
+    const b = await banc(await machine(SONGS, { enCours: chanson('') }));
+    await b.repos(); await attendre(2500);
+    await b.page.eval(() => [...document.querySelectorAll('.mode-lecture button')][1].click());
+    await attendre(800);
+    await b.page.clic('.btn.lecture');
+    await attendre(2500);
+    const la = await b.page.eval(async () => ({ joue: await window.fm1.ctx.karma.enLecture(), mode: window.fm1.ctx.karma.etat.modeChanson, texte: document.querySelector('.btn.lecture').textContent }));
+    ok(la.mode === true && !la.joue && la.texte === '▶ Lecture' && /A est vide/.test(await b.message()), `rien à jouer : Lecture dit pourquoi (${JSON.stringify(la)}, ${await b.message()})`);
+    await b.page.fermer();
+  },
+
   /* ---- écouter : LOOP et SONG ---- */
   async ecouter(ok) {
     const x = chanson('AB', { ordre: 'AB', bpm: 240, graine: 1, mesures: 1 });
     const b = await banc(await machine(SONGS, { enCours: x, places: [x, null, null], fichiers: enFichier('Démo', x) }));
     await b.ouvrir();
     const joue = () => b.page.eval(async () => (await window.fm1.ctx.karma.enLecture()));
-    const bouton = () => b.page.eval(() => document.querySelector('.btn.lecture').textContent);
-    ok(await bouton() === '▶ Lecture · Boucle', `la barre dit ce qu’elle joue (${await bouton()})`);
+    const bouton = () => b.page.eval(() => `${document.querySelector('.btn.lecture').textContent} · ${document.querySelector('.mode-lecture [aria-pressed="true"]')?.textContent}`);
+    const surMachine = () => b.page.eval(async () => (await window.fm1.ctx.pont.jumeau.sysex(95, []))[2]);
+    const choisir = (nom) => b.page.eval((n) => [...document.querySelectorAll('.mode-lecture button')].find((x) => x.textContent === n).click(), nom);
+    ok(await bouton() === '▶ Lecture · LOOP', `la barre dit ce qu’elle joue (${await bouton()})`);
     // LOOP ou SONG choisi sur le FM-1 : la barre le dit à l'arrêt (en lecture, rien ne se demande)
     await b.page.eval(async () => { const { jumeau } = window.fm1.ctx.pont; await jumeau.sysex(95, [3, 1]); await jumeau.sysex(95, [4, 1]); });
     while (await joue()) await attendre(100);
     await attendre(1500);
-    ok(await bouton() === '▶ Lecture · Chanson', `SONG MODE choisi sur le FM-1 : la barre suit (${await bouton()})`);
+    ok(await bouton() === '▶ Lecture · SONG', `SONG MODE choisi sur le FM-1 : la barre suit (${await bouton()})`);
+    // LOOP / SONG, à côté de Lecture : change le mode sans lancer le son
+    await choisir('LOOP');
+    await attendre(600);
+    ok(await surMachine() === 0 && await bouton() === '▶ Lecture · LOOP' && !await joue(), `LOOP choisi dans la barre : LOOP MODE, sans son (${await bouton()})`);
+    await choisir('SONG');
+    await attendre(600);
+    ok(await surMachine() === 1 && await bouton() === '▶ Lecture · SONG' && !await joue(), `SONG choisi dans la barre : SONG MODE, sans son (${await bouton()})`);
+    // refusé par le FM-1 (REC allumé, sauvegarde en cours) : le mode affiché reste le vrai, et c'est dit
+    await b.page.eval(() => { const { jumeau } = window.fm1.ctx.pont; const brut = jumeau.sysex; jumeau.sysex = (cmd, args, o) => { if (cmd !== 95 || args?.[0] !== 3) return brut(cmd, args, o); jumeau.sysex = brut; return Promise.resolve(Uint8Array.from([3, args[1], 3])); }; });
+    await choisir('LOOP');
+    await attendre(600);
+    ok(await surMachine() === 1 && await bouton() === '▶ Lecture · SONG' && /Éteins REC/.test(await b.message()), `refusé par le FM-1 : rien ne change, et c’est dit (${await bouton()}, ${await b.message()})`);
+    // débranché : grisé, comme Lecture
+    const eteints = () => b.page.eval(() => [...document.querySelectorAll('.mode-lecture button')].map((x) => x.disabled).join());
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(false));
+    await b.page.jusqua(() => !window.fm1.ctx.karma.etat.connecte, 5000);
+    await attendre(400);
+    ok(await eteints() === 'true,true', `débranché : LOOP et SONG éteints (${await eteints()})`);
+    await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+    await b.page.jusqua(() => window.fm1.ctx.karma.etat.pret, 30000);
+    await b.repos(); await attendre(1500);
+    ok(await eteints() === 'false,false' && await bouton() === '▶ Lecture · SONG', `rebranché : il dit le mode du FM-1 (${await bouton()})`);
     await b.page.clic('[data-quoi="chanson"]');
     await b.page.jusqua(() => document.querySelector('[data-quoi="chanson"]').textContent === '■ Arrêter', 5000);
-    ok(await bouton() === '■ Arrêt · Chanson', `en lecture (${await bouton()})`);
+    ok(await bouton() === '■ Arrêt · SONG', `en lecture (${await bouton()})`);
     const vus = new Set();
     const debut = Date.now();
     while (await joue() && Date.now() - debut < 12000) { vus.add(await b.page.eval(() => [...document.querySelectorAll('.ch-bloc')].findIndex((l) => l.hasAttribute('data-joue')))); await attendre(60); }
@@ -683,7 +720,12 @@ const PARTIES = {
     await attendre(500);
     await b.page.clic('[data-quoi="boucle"]');
     await attendre(5000);
-    ok(await joue() && await bouton() === '■ Arrêt · Boucle', `ta boucle tourne jusqu’à l’arrêt (${await bouton()})`);
+    ok(await joue() && await bouton() === '■ Arrêt · LOOP', `ta boucle tourne jusqu’à l’arrêt (${await bouton()})`);
+    // En lecture, KARMA passerait à la chanson sans mettre ta boucle de côté : rien ne part, et c'est dit.
+    const gris = () => b.page.eval(() => document.querySelectorAll('.mode-lecture [aria-disabled="true"]').length);
+    await choisir('SONG');
+    await attendre(600);
+    ok(await surMachine() === 0 && await gris() === 2 && /Arrête la lecture/.test(await b.message()), `en lecture, le mode ne change pas (${await b.message()})`);
     const clair = await b.page.eval(() => {
       const lum = (c) => { const [r, g, bl] = c.map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
       const px = (couleur) => { const t = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); t.fillStyle = couleur; t.fillRect(0, 0, 1, 1); return [...t.getImageData(0, 0, 1, 1).data].slice(0, 3); };

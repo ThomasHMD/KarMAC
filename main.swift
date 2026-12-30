@@ -386,7 +386,8 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var sorties: [Appareil] = [], sortieMac: Appareil?
     private var claviers: [String] = [], clavierAuto: String?
     private var dernierEtat = NSDictionary()
-    private var vu = false, absent = 0, dialogue = false, secondes = 0
+    private var vu = false, absent = 0, secondes = 0
+    var dialogue = false                    // un panneau de fichier est ouvert
     // Relais audio : sa mise en route peut prendre 2 s, jamais sur le fil principal.
     private let son = DispatchQueue(label: "fm1.son")
     private var relais: (fm: AudioObjectID, sortie: AudioObjectID)?
@@ -675,6 +676,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !jumeau else { return }            // en capture sur le jumeau, le FM-1 n'est jamais ouvert
         midi.relacher()
         occuper(false, nil, reussi: false)
+        enregistreur.abandonnerCalcul("Le calcul de la chanson s’est arrêté en route : rien n’est gardé. Recommence.")
     }
 
     func actualiser() {
@@ -942,7 +944,7 @@ func icone(_ dossier: String) {
 
 // MARK: - Télécommande
 
-/// `FM-1 --pilote <etat|lecture|arret|random|annuler|prise|finprise|enregistrer-pistes> [piste]` parle à l'appli ouverte par notification entre programmes :
+/// `FM-1 --pilote <etat|lecture|arret|loop|song|random|annuler|prise|finprise|enregistrer-pistes|enregistrer-chanson> [piste]` parle à l'appli ouverte par notification entre programmes :
 /// rien à l'écran, et le port MIDI reste à elle seule. Les ordres permis sont dans ihm/pilote.js.
 enum Pilote {
     static let demande = Notification.Name(uidFm1 + ".pilote"), reponse = Notification.Name(uidFm1 + ".pilote.reponse")

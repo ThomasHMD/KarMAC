@@ -18,6 +18,9 @@ export { LARGEUR, HAUTEUR, BOUTONS, ENCODEURS } from './coeur.js';
 // Le jumeau de la version de la machine : un écran et des moteurs d'une autre version ne suivraient pas.
 const fichierDe = (version) => (/(^|\s)3\.2(\.\d+)?$/.test(version ?? '') ? './karma-3.2.wasm' : './karma.wasm');
 
+// Le jumeau de cette version exactement : seul lui rend le son de la machine (rendu.js).
+export const copieExacte = (version) => /(^|\s)(3\.1\.6|3\.2(\.\d+)?)$/.test(version ?? '');
+
 async function lireWasm(fichier = './karma.wasm') {
   const url = new URL(fichier, import.meta.url);
   if (url.protocol === 'file:' && globalThis.process?.versions?.node) {

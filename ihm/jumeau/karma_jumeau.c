@@ -5,7 +5,8 @@
  * inclusions suit firmware/src/felucca.c ; le banc (écran, boutons, encodeurs, LED) reprend celui de
  * tests/ui_pages_test.c et web/emu/sloop_web.c (GPL-3.0, Felucca / hugelton, charlesvestal/fm1-x0x).
  * Ce qui change par rapport à la machine : la flash est un tableau en RAM (editor.c, storage.c et project.c
- * sont les vrais), l'USB est remplacé par deux tampons (kj_sysex), l'audio est calculé puis jeté.
+ * sont les vrais), l'USB est remplacé par deux tampons (kj_sysex), l'audio est calculé puis jeté, sauf pendant une
+ * prise (kj_prise) : la page en fait un fichier WAV (rendu.js).
  * Compilation : ihm/jumeau/compiler.sh */
 #include <stdint.h>
 #include <stddef.h>
@@ -202,13 +203,36 @@ static uint32_t t5_nested_ticks, t5_all_ticks, audio_lost;
 #undef __attribute__
 #define EXPORT __attribute__((used, visibility("default")))
 
+/* La prise : le son que l'USB donne à l'ordinateur (audio.c audio_block, usb.c uac_tap), 16 bits, stéréo, 44 100 Hz.
+ * usb_full_now fait remplir usb_out par mix_block (USB AUDIO = FULL : le bouton MASTER n'y change rien). */
+#define KJ_PCM (22u * CTL)
+static uint8_t kj_prend, kj_jouait;
+static int16_t kj_pcm[KJ_PCM * 2u];
+static uint32_t kj_total, kj_depart, kj_fin;    /* trames depuis kj_prise ; où la lecture a commencé, où elle a fini */
+static int16_t kj_s16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }   /* usb.c uac_s16 */
+static void kj_garder(uint32_t q)
+{
+    uint32_t i;
+    if (!kj_jouait && song.playing)
+        kj_depart = kj_total;
+    if (kj_jouait && !song.playing)
+        kj_fin = kj_total;
+    kj_jouait = (uint8_t)song.playing;
+    for (i = 0; i < 2u * CTL; i++)
+        kj_pcm[2u * CTL * q + i] = kj_s16(usb_out[i]);
+    kj_total += CTL;
+}
+
 static void kj_loop(uint32_t audio)          /* un tour de la boucle principale (main.c), 16 ms */
 {
     static int32_t o[CTL * 2];
     uint32_t q, i;
     if (audio)
         for (q = 0; q < 22u; q++) {
+            usb_full_now = kj_prend;
             mix_block(o, CTL);
+            if (kj_prend)
+                kj_garder(q);
             for (i = 1; i < CTL; i += 2u) {
                 scope_bufr[scope_w & (SCOPE_N - 1u)] = vis_tap[2u * i + 1u];
                 scope_buf[scope_w++ & (SCOPE_N - 1u)] = vis_tap[2u * i];
@@ -344,6 +368,22 @@ EXPORT uint32_t kj_screen_gen(void) { return screen_gen; }
 EXPORT int16_t *kj_son(void) { return scope_buf; }
 EXPORT uint32_t kj_son_taille(void) { return SCOPE_N; }
 EXPORT uint32_t kj_son_ecrits(void) { return scope_w; }
+/* la prise commence (1) ou finit (0). Ensuite, chaque kj_run(1, 1) laisse 704 trames neuves en kj_pcm_ptr. `graine` : le
+ * départ du hasard de KARMA (libc.c ; 0 : tel quel). Le mouvement de TEXTURE repart de son sommet, comme au PLAY. */
+EXPORT void kj_prise(uint32_t oui, uint32_t graine)
+{
+    kj_prend = oui != 0u;
+    kj_jouait = (uint8_t)song.playing;
+    kj_total = 0;
+    kj_depart = kj_fin = 0xFFFFFFFFu;
+    tx.ph = 0;
+    if (graine)
+        rng_state = graine;
+}
+EXPORT int16_t *kj_pcm_ptr(void) { return kj_pcm; }
+EXPORT uint32_t kj_prise_depart(void) { return kj_depart; }
+EXPORT uint32_t kj_prise_fin(void) { return kj_fin; }
+EXPORT void kj_chanson(uint32_t oui) { arrangement_enabled = oui != 0u; }   /* PLAY joue la chanson (SONG MODE) */
 EXPORT uint32_t kj_playing(void) { return song.playing; }
 EXPORT uint32_t kj_transport_req(void) { return transport_req; }
 EXPORT void kj_transport(uint32_t play) { transport_req = play ? 1 : 2; }

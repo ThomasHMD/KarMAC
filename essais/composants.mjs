@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 // Sans argument : les parties tournent en parallèle, chacune avec son navigateur et son jumeau.
-const PARTIES = ['sequence', 'ecran', 'facade', 'dessin', 'parties', 'sauvegardes', 'sons', 'lecture', 'morceaux', 'carte', 'retouches'];
+const PARTIES = ['sequence', 'selection', 'ecran', 'facade', 'dessin', 'parties', 'sauvegardes', 'sons', 'lecture', 'morceaux', 'carte', 'retouches'];
 const partie = process.argv[2];
 if (!partie) {
   const debut = Date.now();
@@ -540,6 +540,399 @@ try {
   await attendre(60);
   verifier(await page.eval(() => window.fm1.ctx.choix.voie) === 2, 'clic sur un nom : voie choisie');
 
+  }
+  if (partie === 'selection') {
+  /* ---- plusieurs notes à la fois : la séquence d'une piste ---- */
+  const CMD = 4;
+  const OPTION = 1;
+  const MAJ = 8;
+  const ctrl = (f, ...a) => page.eval(f, ...a);
+  const cse = (i) => `#seq .sq-grille [data-i="${i}"]`;
+  const bte = (v, i) => `#seq .bt-case[data-v="${v}"][data-i="${i}"]`;
+  const boucle = async () => (await Promise.all(Array.from({ length: 16 }, (_, i) => unPas(0, i)))).map((p) => (p.temps === 'note' ? p.notes.join('+') : p.temps === 'liaison' ? '~' : '.')).join(' ').replace(/( \.)+$/, '');
+  const poserBoucle = async (l) => {
+    await ctrl(async (x) => {
+      const k = window.fm1.ctx.karma;
+      for (let i = 0; i < 16; i++) { const v = x[i] ?? '.'; await k.reglerPas(0, i, { notes: v === '.' || v === '~' ? [] : v.split('+').map(Number), temps: v === '.' ? 'silence' : v === '~' ? 'liaison' : 'note', velocite: 100, accent: false, glisse: false, niveaux: [0, 0, 0, 0], repetitions: [0, 0, 0, 0] }); }
+      await k.vider();
+    }, l.split(' '));
+    await calme();
+  };
+  const vu = () => ctrl(() => {
+    const h = document.querySelector('#seq header');
+    return {
+      choisies: [...document.querySelectorAll('#seq .elu')].map((e) => (e.dataset.v ? `${e.dataset.v}.${e.dataset.i}` : e.dataset.i)).join(' '),
+      dit: h.querySelector('.sq-info').textContent, effacer: h.querySelector('.sq-effacer:last-child').textContent,
+      allume: h.querySelector('.choix-plusieurs, [data-outil="plusieurs"]').getAttribute('aria-pressed') === 'true',
+      dedans: Boolean(document.activeElement?.closest('.sq-grille, .bt-grille')),
+      dernier: window.fm1.ctx.histoire.dernier, inspecteur: Boolean(document.querySelector('.sq-pas-choisi:popover-open, .bt-bas:popover-open')),
+    };
+  });
+  const choisies = async () => { await attendre(60); return (await vu()).choisies; };
+  // appui, déplacements, relâchement ; `modifiers` pendant tout le geste
+  const tirer = async (de, vers, modifiers = 0) => {
+    const [a, b] = [typeof de === 'string' ? await centre(de) : de, typeof vers === 'string' ? await centre(vers) : vers];
+    await page.souris('mouseMoved', a, { buttons: 0, button: 'none' });
+    await page.souris('mousePressed', a, { modifiers });
+    for (let k = 1; k <= 10; k++) await page.souris('mouseMoved', { x: a.x + ((b.x - a.x) * k) / 10, y: a.y + ((b.y - a.y) * k) / 10 }, { modifiers });
+    await page.souris('mouseReleased', b, { modifiers });
+    await calme(60);
+  };
+  const cmdZ = async () => { await page.frapper('z', { modifiers: CMD }); await ctrl(() => window.fm1.ctx.histoire.suite); await calme(120); };
+  // Un geste sur les notes choisies : ce que la machine a ensuite, puis UN ⌘Z (au clavier) qui la remet octet pour octet.
+  const dUnCoup = async (nom, piste, lire, faire, attendu, apres) => {
+    const avant = await machine(piste);
+    await faire();
+    await calme();
+    const lu = await lire();
+    verifier(lu === attendu, `${nom} : « ${lu} » au lieu de « ${attendu} »`);
+    if (apres !== undefined) { const c = await choisies(); verifier(c === apres, `${nom} : choisies ensuite « ${c} » au lieu de « ${apres} »`); }
+    await cmdZ();
+    verifier(egal(await machine(piste), avant), `${nom} : un seul ⌘Z remet tout`);
+    verifier(await choisies() === '', `${nom} : après ⌘Z, plus rien de choisi`);
+  };
+  const intact = async (nom, piste, faire) => {
+    const [avant, dernier] = [await machine(piste), (await vu()).dernier];
+    await faire();
+    await calme();
+    verifier(egal(await machine(piste), avant) && (await vu()).dernier === dernier, `${nom} : rien n’est écrit`);
+  };
+
+  titre('plusieurs notes');
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.regler(0, 29, 16); await k.regler(0, 25, 0); await k.regler(0, 26, 1); for (let i = 0; i < 16; i++) await k.reglerPas(0, i, { decalage: 0, condition: 0 }); await k.vider(); });
+  const SCENE = '48 . 50 . 52 . . . 55 ~';
+  await poserBoucle(SCENE);
+  const prendre = (a = 0, b = 4) => tirer(cse(a), cse(b), CMD);
+
+  // choisir : ⌘ en glissant, ⌘-clic, ⌘A, le bouton
+  await intact('⌘ en glissant', 0, () => prendre());
+  let e = await vu();
+  verifier(e.choisies === '0 2 4' && e.dit === '3 notes : glisse-les. Option les copie. Suppr les efface.' && e.effacer === 'Effacer les 3 notes', `⌘ en glissant : trois notes choisies, et c’est dit ${JSON.stringify(e)}`);
+  await intact('⌘-clic', 0, () => page.clic(cse(9), { modifiers: CMD }));
+  verifier(await choisies() === '0 2 4 8 9', `⌘-clic sur une tenue : toute la note s’ajoute (${await choisies()})`);
+  await page.clic(cse(2), { modifiers: CMD });
+  verifier(await choisies() === '0 4 8 9', `⌘-clic sur une note choisie : elle seule est retirée (${await choisies()})`);
+  await page.clic(cse(6), { modifiers: CMD });
+  verifier(await choisies() === '0 4 8 9', '⌘-clic sur un pas vide : rien ne change');
+  await tirer(cse(1), cse(2), CMD);
+  verifier(await choisies() === '0 2 4 8 9', '⌘ en glissant encore : en plus de celles d’avant');
+  await tirer(cse(2), { x: 4, y: (await centre(cse(0))).y }, CMD);
+  await page.frapper('Escape');
+  verifier(await choisies() === '', 'Échap : plus rien de choisi');
+  await tirer(cse(3), { x: 4, y: (await centre(cse(0))).y }, CMD);
+  verifier(await choisies() === '0 2', `glisser hors de la grille : jusqu’au bord (${await choisies()})`);
+  await page.frapper('Escape');
+  await ctrl(() => document.activeElement.blur());
+  await intact('⌘A', 0, () => page.frapper('a', { modifiers: CMD }));
+  e = await vu();
+  verifier(e.choisies === '0 2 4 8 9' && e.dedans && await ctrl(() => getSelection().isCollapsed), `⌘A, sans avoir touché la grille : toutes les notes, pas le texte de la page ${JSON.stringify(e)}`);
+  await page.frapper('Escape');
+  await page.clic('#seq .choix-plusieurs');
+  await attendre(60);
+  e = await vu();
+  verifier(e.allume && e.dit === 'Glisse sur les notes à sélectionner.', `« Sélectionner » s’allume et dit quoi faire ${JSON.stringify(e)}`);
+  await intact('« Sélectionner », glisser depuis une note', 0, () => tirer(cse(2), cse(8)));
+  verifier(await choisies() === '2 4 8 9', `« Sélectionner » : glisser choisit (${await choisies()})`);
+  await intact('« Sélectionner », clic sur une autre note', 0, () => page.clic(cse(0)));
+  verifier(await choisies() === '0', `« Sélectionner » : un clic ne garde que cette note (${await choisies()})`);
+  verifier((await vu()).dit === '1 note : glisse-la. Option la copie. Suppr l’efface.', 'une seule note : au singulier');
+  await dUnCoup('« Sélectionner », glisser les notes choisies', 0, boucle, async () => { await tirer(cse(1), cse(4)); await tirer(cse(2), cse(5)); }, '48 . . . . 50 . 52 55 ~', '5 7');
+  await page.frapper('Escape');
+  await attendre(60);
+  verifier(!(await vu()).allume, 'Échap, rien de choisi : « Sélectionner » s’éteint');
+
+  // un clic simple ne supprime rien
+  await prendre();
+  await intact('clic simple sur une note choisie', 0, () => page.clic(cse(2)));
+  verifier(await choisies() === '', 'clic simple sur une note choisie : elles ne sont plus choisies');
+  await prendre();
+  await intact('clic simple sur une note qui ne l’est pas', 0, () => page.clic(cse(8)));
+  await prendre();
+  await intact('clic simple sur un pas vide', 0, () => page.clic(cse(12)));
+  await prendre();
+  await intact('Option-clic sur une note choisie', 0, () => page.clic(cse(2), { modifiers: OPTION }));
+  await dUnCoup('le clic d’après retire de nouveau une note', 0, boucle, () => page.clic(cse(2)), '48 . . . 52 . . . 55 ~');
+
+  // les bouger toutes
+  await prendre();
+  await dUnCoup('de côté', 0, boucle, () => tirer(cse(2), cse(4)), '. . 48 . 50 . 52 . 55 ~', '2 4 6');
+  await prendre();
+  const ligne = await ctrl((q) => { const c = document.querySelector(q); return Math.max(6, c.querySelector('.sq-roll').getBoundingClientRect().height / Number(getComputedStyle(c).getPropertyValue('--n'))); }, cse(2));
+  const enHaut = async (i, n) => { const a = await centre(cse(i)); await tirer(a, { x: a.x, y: a.y - n * ligne }); };
+  await dUnCoup('en hauteur, deux lignes de la gamme', 0, boucle, () => enHaut(2, 2), '52 . 53 . 55 . . . 55 ~', '0 2 4');
+  await prendre();
+  await dUnCoup('Option en glissant', 0, boucle, () => tirer(cse(0), cse(10), OPTION), '48 . 50 . 52 . . . 55 ~ 48 . 50 . 52', '10 12 14');
+  await prendre();
+  await dUnCoup('Suppr', 0, boucle, () => page.frapper('Delete'), '. . . . . . . . 55 ~', '');
+  await prendre(2, 9);
+  await dUnCoup('« Effacer les 3 notes », sans question', 0, boucle, () => page.clic('#seq .sq header button.sq-effacer:last-child'), '48', '');
+  await prendre(0, 2);
+  await dUnCoup('⌘D : juste après, un temps plus loin', 0, boucle, () => page.frapper('d', { modifiers: CMD }), '48 . 50 . 48 . 50 . 55 ~', '4 6');
+  await prendre();
+  await dUnCoup('⌘D : trois notes sur cinq pas, deux temps plus loin', 0, boucle, () => page.frapper('d', { modifiers: CMD }), '48 . 50 . 52 . . . 48 . 50 . 52', '8 10 12');
+  await prendre();
+  await dUnCoup('au bout de la boucle : elles s’arrêtent ensemble', 0, boucle, () => tirer(cse(0), cse(15)), '. . . . . . . . 55 ~ . 48 . 50 . 52', '11 13 15');
+  await prendre(2, 9);
+  await dUnCoup('au début de la boucle : pareil', 0, boucle, () => tirer(cse(9), cse(0)), '50 . 52 . 48 . 55 ~', '0 2 6 7');
+  await prendre(0, 2);
+  await dUnCoup('sur une note qui n’est pas choisie : elle prend la place libérée', 0, boucle, () => tirer(cse(0), cse(2)), '52 . 48 . 50 . . . 55 ~', '2 4');
+  await poserBoucle('48 ~ ~ . 50 ~ . 52');
+  await prendre(0, 1);
+  await page.clic(cse(7), { modifiers: CMD });
+  await dUnCoup('deux notes éloignées, avec leurs tenues, sur une tenue', 0, boucle, () => tirer(cse(7), cse(8)), '. 48 ~ ~ 50 ~ . . 52', '1 2 3 8');
+  await poserBoucle('48 ~ ~ ~ 50 52');
+  await prendre(4, 5);
+  await dUnCoup('au milieu d’une note longue : la fin se tait', 0, boucle, () => tirer(cse(4), cse(1)), '48 50 52', '1 2');
+  await poserBoucle(SCENE);
+
+  // au clavier
+  await ctrl((q) => document.querySelector(q).focus(), cse(2));
+  await page.frapper('ArrowRight', { modifiers: MAJ });
+  await page.frapper('ArrowRight', { modifiers: MAJ });
+  verifier(await choisies() === '2 4', `Maj et flèches : deux notes (${await choisies()})`);
+  await page.frapper('ArrowLeft', { modifiers: MAJ });
+  verifier(await choisies() === '2', `Maj et flèche dans l’autre sens : une de moins (${await choisies()})`);
+  await page.frapper('Escape');
+  await tirer(cse(2), cse(4), CMD);
+  await page.frapper('ArrowRight', { modifiers: MAJ });
+  for (let n = 0; n < 3; n++) await page.frapper('ArrowRight', { modifiers: MAJ });
+  verifier(await choisies() === '2 4 8 9', `après un glisser, Maj et flèches continuent du même départ (${await choisies()})`);
+  await dUnCoup('Option et flèche droite', 0, boucle, () => page.frapper('ArrowRight', { modifiers: OPTION }), '48 . . 50 . 52 . . . 55 ~', '3 5 9 10');
+  await prendre();
+  await dUnCoup('flèche haut', 0, boucle, () => page.frapper('ArrowUp'), '50 . 52 . 53 . . . 55 ~', '0 2 4');
+  await prendre();
+  const niveaux = async () => (await Promise.all([0, 2, 4, 8].map((i) => unPas(0, i)))).map((p) => p.niveau).join('');
+  await dUnCoup('V : le même niveau pour toutes', 0, niveaux, () => page.frapper('v'), '1110', '0 2 4');
+  await prendre();
+  await intact('une touche du Mac qui joue une note', 0, () => page.frapper('x', { code: 'KeyX' }));
+  verifier(await choisies() === '0 2 4', 'jouer une note au clavier du Mac : elles restent choisies');
+  await page.frapper('ArrowRight');
+  verifier(await choisies() === '', 'une flèche seule : elles ne sont plus choisies');
+  await ctrl(() => window.fm1.ctx.choix.choisirPas(null));
+
+  // Espace garde les notes choisies
+  await prendre();
+  await intact('Espace', 0, async () => { await page.frapper(' ', { code: 'Space' }); await attendre(500); });
+  verifier(await ctrl(() => window.fm1.ctx.karma.etat.transport.joue) && await choisies() === '0 2 4', 'Espace lance la lecture, les notes restent choisies');
+  await dUnCoup('en lecture, de côté', 0, boucle, () => tirer(cse(2), cse(3)), '. 48 . 50 . 52 . . 55 ~');
+  await page.frapper(' ', { code: 'Space' });
+  await attendre(400);
+
+  // les verrous suivent ; 24 au plus sur la piste, même après la fin de la boucle
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.reglerPas(0, 0, { verrous: { 1: 33 } }); await k.reglerPas(0, 4, { verrous: { 1: 44, 2: 12 } }); await k.vider(); });
+  await calme(150);
+  const verrous = () => ctrl(async () => { const k = window.fm1.ctx.karma; await k.vider(); await k.relire(); return k.etat.pistes[0].pas.slice(0, 16).map((p, i) => (Object.keys(p.verrous).length ? `${i}${JSON.stringify(p.verrous)}` : '')).filter(Boolean).join(' '); });
+  const cmdZLong = async () => { await calme(200); await cmdZ(); await calme(200); };
+  await prendre();
+  await tirer(cse(0), cse(2));
+  await calme(300);
+  let lus = await verrous();
+  verifier(lus === '2{"1":33} 6{"1":44,"2":12}', `les verrous suivent leurs notes (${lus})`);
+  await cmdZLong();
+  lus = await verrous();
+  verifier(lus === '0{"1":33} 4{"1":44,"2":12}' && await boucle() === SCENE, `un seul ⌘Z remet les notes et leurs verrous (${lus}, ${await boucle()})`);
+  await ctrl(() => window.fm1.ctx.histoire.refaire());
+  await calme(300);
+  lus = await verrous();
+  verifier(lus === '2{"1":33} 6{"1":44,"2":12}', `⇧⌘Z les redéplace avec leurs verrous (${lus})`);
+  await cmdZLong();
+  await prendre();
+  await tirer(cse(0), cse(10), OPTION);
+  await calme(300);
+  lus = await verrous();
+  verifier(lus === '0{"1":33} 4{"1":44,"2":12} 10{"1":33} 14{"1":44,"2":12}', `copiées avec leurs verrous (${lus})`);
+  await cmdZLong();
+  lus = await verrous();
+  verifier(lus === '0{"1":33} 4{"1":44,"2":12}', `un seul ⌘Z retire la copie et ses verrous (${lus})`);
+  await ctrl(async () => { const k = window.fm1.ctx.karma; for (let n = 0; n < 19; n++) await k.reglerPas(0, 20 + n, { verrous: { 1: 10 } }); await k.vider(); });
+  await calme(200);
+  await ctrl(() => document.querySelectorAll('#messages p').forEach((p) => p.remove()));
+  await prendre();
+  const avantTrop = await machine(0);
+  await tirer(cse(0), cse(10), OPTION);
+  await calme(300);
+  verifier(egal(await machine(0), avantTrop) && /24 verrous au plus.*25/.test(await ctrl(() => document.querySelector('#messages').textContent)), `25 verrous demandés : rien n’est écrit, c’est dit (« ${await ctrl(() => document.querySelector('#messages').textContent)} »)`);
+  verifier(await choisies() === '0 2 4', 'copie refusée : les notes restent choisies');
+  await tirer(cse(0), cse(2));
+  await calme(300);
+  verifier(await boucle() === '. . 48 . 50 . 52 . 55 ~', `les déplacer reste possible (${await boucle()})`);
+  await cmdZLong();
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.reglerPas(0, 0, { verrous: { 1: null } }); await k.reglerPas(0, 4, { verrous: { 1: null, 2: null } }); for (let n = 0; n < 19; n++) await k.reglerPas(0, 20 + n, { verrous: { 1: null } }); await k.vider(); });
+  await calme(200);
+
+  // ce qui les fait oublier
+  await prendre();
+  await ctrl(async () => { window.fm1.ctx.choix.choisirPiste(1); await window.fm1.ctx.karma.vider(); });
+  await calme(150);
+  verifier(await choisies() === '' && !/note/.test((await vu()).dit), 'changer de piste : plus rien de choisi');
+  await ctrl(async () => { window.fm1.ctx.choix.choisirPiste(0); await window.fm1.ctx.karma.vider(); });
+  await calme(150);
+  verifier(await choisies() === '', 'revenir sur la piste : toujours rien');
+  await prendre();
+  await ctrl(async () => { await window.fm1.ctx.karma.relire(); });
+  await calme(150);
+  verifier(await choisies() === '', 'tout relu : plus rien de choisi');
+  await prendre();
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.regler(0, 29, 4); await k.vider(); });
+  await calme(150);
+  verifier(await choisies() === '0 2' && (await vu()).dit.startsWith('2 notes'), `boucle raccourcie : celles qui en sortent ne sont plus choisies (${await choisies()})`);
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.regler(0, 29, 16); await k.vider(); });
+  await calme(150);
+  await prendre();
+  await page.clic(cse(4), { modifiers: MAJ });
+  await calme();
+  e = await vu();
+  verifier(e.choisies === '' && e.inspecteur, 'Maj-clic : les réglages du pas, plus rien de choisi');
+  await prendre();
+  e = await vu();
+  verifier(!e.inspecteur && e.choisies === '0 2 4', 'réglages du pas ouverts : ⌘ en glissant les referme');
+  await ctrl(() => window.fm1.ctx.pont.simuler.brancher(false));
+  await calme(250);
+  verifier(await ctrl(() => window.fm1.ctx.choix.lot === null && !document.querySelector('#seq .elu')) && !/note/.test((await vu()).dit), `débranché : plus rien de choisi (${(await vu()).dit})`);
+  await ctrl(() => window.fm1.ctx.pont.simuler.brancher(true));
+  await page.jusqua(() => window.fm1.ctx.karma.etat.pret);
+  await calme(400);
+
+  // 40 pas, deux rangées : d'une rangée à l'autre, et la fin de la boucle
+  await ctrl(async () => { const k = window.fm1.ctx.karma; await k.regler(0, 29, 40); for (const i of [30, 33, 39]) await k.reglerPas(0, i, { notes: [48], temps: 'note', velocite: 100 }); await k.vider(); });
+  await calme(250);
+  const droite = await ctrl(() => { const r = document.querySelector('#seq .sq-grille').getBoundingClientRect(); return r.right - 6; });
+  await tirer(cse(30), { x: droite, y: (await centre(cse(39))).y }, CMD);
+  verifier(await choisies() === '30 33 39', `deux rangées, jusqu’après le dernier pas (${await choisies()})`);
+  await page.frapper('Escape');
+  await ctrl(async () => { const k = window.fm1.ctx.karma; for (const i of [30, 33, 39]) await k.reglerPas(0, i, { notes: [], temps: 'silence' }); await k.regler(0, 29, 16); await k.vider(); });
+  await calme(200);
+
+  /* ---- plusieurs frappes à la fois : la batterie ---- */
+  titre('plusieurs frappes');
+  await prendre();
+  await ctrl(async () => { const { ctx } = window.fm1; ctx.choix.choisirPiste(3); await ctx.karma.vider(); await ctx.karma.regler(3, 29, 16); await ctx.karma.vider(); });
+  await calme(300);
+  verifier(await ctrl(() => window.fm1.ctx.choix.lot === null) && !/note|frappe/.test((await vu()).dit), 'des notes choisies, puis la batterie : plus rien de choisi');
+  // « son.pas » des frappes posées, dans l'ordre des lignes ; un niveau autre que Normal suit
+  const frappes = () => ctrl(async () => {
+    const k = window.fm1.ctx.karma;
+    await k.vider();
+    const lus = [];
+    for (let i = 0; i < 16; i++) {
+      const a = Array.from(await window.fm1.ctx.pont.jumeau.sysex(33, [i])).slice(1);
+      const on = a[0] | (a[1] << 7) | (a[2] << 14);
+      for (let v = 0; v < 16; v++) if (on & (1 << v)) lus.push([v, i, k.etat.pistes[3].pas[i].voies[v].niveau]);
+    }
+    return lus.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([v, i, n]) => `${v}.${i}${n ? `/${n}` : ''}`).join(' ');
+  });
+  const poserFrappes = async (l) => {
+    await ctrl(async (x) => {
+      const k = window.fm1.ctx.karma;
+      for (let i = 0; i < 16; i++) for (let v = 0; v < 16; v++) {
+        const f = x.find(([a, b]) => a === v && b === i);
+        const la = k.etat.pistes[3].pas[i].voies[v];
+        if (la.actif !== Boolean(f) || la.niveau !== (f?.[2] ?? 0) || la.repetitions) await k.reglerPasBatterie(i, v, { actif: Boolean(f), niveau: f?.[2] ?? 0, repetitions: 0 });
+      }
+      await k.vider();
+    }, l);
+    await calme(150);
+  };
+  const DEPART = [[0, 0], [0, 4], [2, 4, 2], [3, 9], [5, 1]];
+  const LUES = '0.0 0.4 2.4/2 3.9 5.1';
+  await poserFrappes(DEPART);
+  verifier(await frappes() === LUES, `départ : ${await frappes()}`);
+  await ctrl(() => document.activeElement.blur());
+  await page.frapper('a', { modifiers: CMD });
+  verifier(await choisies() === '0.0 0.4 2.4 3.9 5.1', `⌘A en arrivant sur la batterie, sans l’avoir touchée : toutes (${await choisies()})`);
+  await page.frapper('Escape');
+  const prendreB = () => tirer(bte(0, 0), bte(2, 4), CMD);
+  await intact('⌘ en glissant', 3, prendreB);
+  e = await vu();
+  verifier(e.choisies === '0.0 0.4 2.4' && e.dit === '3 frappes : glisse-les. Option les copie. Suppr les efface.' && e.effacer === 'Effacer les 3 frappes', `⌘ en glissant : le rectangle ${JSON.stringify(e)}`);
+  await intact('⌘-clic', 3, () => page.clic(bte(3, 9), { modifiers: CMD }));
+  verifier(await choisies() === '0.0 0.4 2.4 3.9', '⌘-clic : une de plus');
+  await page.clic(bte(0, 4), { modifiers: CMD });
+  verifier(await choisies() === '0.0 2.4 3.9', '⌘-clic : une de moins');
+  await page.frapper('Escape');
+  verifier(await choisies() === '', 'Échap : plus rien de choisi');
+  await ctrl(() => document.activeElement.blur());
+  await page.frapper('a', { modifiers: CMD });
+  verifier(await choisies() === '0.0 0.4 2.4 3.9 5.1', `⌘A : toutes (${await choisies()})`);
+  await intact('clic simple sur une frappe choisie', 3, () => page.clic(bte(2, 4)));
+  verifier(await choisies() === '', 'clic simple : plus rien de choisi');
+  for (const outil of ['niveau', 'rat']) {
+    await page.clic(`#seq [data-outil="${outil}"]`);
+    for (const [ou, ici] of [['choisie', bte(2, 4)], ['autre', bte(3, 9)], ['vide', bte(4, 12)]]) {
+      await prendreB();
+      await intact(`outil « ${outil} », clic sur une case ${ou}`, 3, () => page.clic(ici));
+      verifier(await choisies() === '', `outil « ${outil} », clic sur une case ${ou} : plus rien de choisi`);
+    }
+  }
+  await page.clic('#seq [data-outil="poser"]');
+  for (const [ou, ici] of [['choisie', bte(2, 4)], ['autre', bte(3, 9)], ['vide', bte(4, 12)]]) {
+    await prendreB();
+    await intact(`Option-clic sur une case ${ou}`, 3, () => page.clic(ici, { modifiers: OPTION }));
+    await prendreB();
+    await intact(`clic sur une case ${ou}`, 3, () => page.clic(ici));
+  }
+  await page.clic('#seq [data-outil="plusieurs"]');
+  await attendre(60);
+  verifier((await vu()).allume && await ctrl(() => document.querySelectorAll('#seq [data-outil][aria-pressed="true"]').length) === 1, '« Sélectionner » s’allume seul');
+  await intact('« Sélectionner », glisser depuis une frappe', 3, () => tirer(bte(0, 0), bte(2, 4)));
+  await dUnCoup('« Sélectionner », puis glisser l’une d’elles', 3, frappes, () => tirer(bte(0, 4), bte(0, 6)), '0.2 0.6 2.6/2 3.9 5.1', '0.2 0.6 2.6');
+  await page.clic('#seq [data-outil="poser"]');
+  await attendre(60);
+  verifier(!(await vu()).allume, '« Poser » éteint « Sélectionner »');
+  await prendreB();
+  await dUnCoup('de côté', 3, frappes, () => tirer(bte(0, 0), bte(0, 3)), '0.3 0.7 2.7/2 3.9 5.1', '0.3 0.7 2.7');
+  await prendreB();
+  await dUnCoup('en hauteur : d’autres sons', 3, frappes, () => tirer(bte(0, 4), bte(1, 4)), '1.0 1.4 3.4/2 3.9 5.1', '1.0 1.4 3.4');
+  await prendreB();
+  await dUnCoup('Option en glissant', 3, frappes, () => tirer(bte(0, 0), bte(0, 8), OPTION), '0.0 0.4 0.8 0.12 2.4/2 2.12/2 3.9 5.1', '0.8 0.12 2.12');
+  await prendreB();
+  await dUnCoup('Suppr', 3, frappes, () => page.frapper('Delete'), '3.9 5.1', '');
+  await prendreB();
+  await dUnCoup('« Effacer les 3 frappes », sans question', 3, frappes, () => page.clic('#seq .bt header button.sq-effacer'), '3.9 5.1', '');
+  await prendreB();
+  await dUnCoup('⌘D : juste après, deux temps plus loin', 3, frappes, () => page.frapper('d', { modifiers: CMD }), '0.0 0.4 0.8 0.12 2.4/2 2.12/2 3.9 5.1', '0.8 0.12 2.12');
+  await prendreB();
+  await dUnCoup('au coin de la grille : elles s’arrêtent ensemble', 3, frappes, () => tirer(bte(0, 0), bte(15, 15)), '3.9 5.1 13.11 13.15 15.15/2', '13.11 13.15 15.15');
+  await prendreB();
+  await dUnCoup('sur une frappe qui n’est pas choisie : elle prend la place libérée', 3, frappes, () => tirer(bte(2, 4), bte(3, 9)), '1.5 1.9 2.4 3.9/2 5.1', '1.5 1.9 3.9');
+  await prendreB();
+  await dUnCoup('V : le même niveau pour toutes', 3, frappes, () => page.frapper('v'), '0.0/1 0.4/1 2.4/1 3.9 5.1', '0.0 0.4 2.4');
+  await prendreB();
+  await dUnCoup('Option et flèche bas', 3, frappes, () => page.frapper('ArrowDown', { modifiers: OPTION }), '1.0 1.4 3.4/2 3.9 5.1', '1.0 1.4 3.4');
+  await prendreB();
+  await page.frapper('ArrowRight');
+  verifier(await choisies() === '', 'une flèche seule : elles ne sont plus choisies');
+  await ctrl((q) => document.querySelector(q).focus(), bte(0, 3));
+  await page.frapper('ArrowRight', { modifiers: MAJ });
+  await page.frapper('ArrowDown', { modifiers: MAJ });
+  await page.frapper('ArrowDown', { modifiers: MAJ });
+  verifier(await choisies() === '0.4 2.4', `Maj et flèches : le rectangle grandit (${await choisies()})`);
+  await ctrl(async () => { window.fm1.ctx.choix.choisirPiste(0); await window.fm1.ctx.karma.vider(); });
+  await calme(250);
+  verifier(await ctrl(() => window.fm1.ctx.choix.lot === null && !document.querySelector('.elu')) && !/frappe/.test((await vu()).dit), 'des frappes choisies, puis une autre piste : plus rien de choisi');
+
+  // la légende, plus longue, reste entière à l'écran ; l'en-tête garde sa hauteur, et son bouton sa place
+  const enTete = () => ctrl(() => {
+    const e = document.querySelector('#seq header');
+    const info = e.querySelector('.sq-info').getBoundingClientRect();
+    return {
+      deborde: e.scrollWidth - e.clientWidth, haut: Math.round(e.getBoundingClientRect().height), bouton: Math.round(e.querySelector('.choix-plusieurs, [data-outil="plusieurs"]').getBoundingClientRect().left),
+      coupes: [...e.querySelectorAll('button, h2')].filter((x) => x.getClientRects().length && (x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().height > 32)).map((x) => x.textContent),
+      lu: [...e.querySelectorAll('.sq-info span')].filter((x) => { const r = x.getBoundingClientRect(); return r.right <= info.right + 0.5 && r.bottom <= info.bottom + 1; }).map((x) => x.textContent).join(' '),
+    };
+  });
+  for (const [l, h] of [[1280, 800], [1440, 900], [2560, 1308]]) {
+    await page.taille(l, h);
+    const b = await ctrl(() => { const p = document.querySelector('#sq-legende'); p.showPopover(); const r = p.getBoundingClientRect(); const o = { haut: r.top, bas: r.bottom, droite: r.right, coupe: p.scrollHeight > p.clientHeight + 1, W: innerWidth, H: innerHeight }; p.hidePopover(); return o; });
+    verifier(b.haut >= 0 && b.bas <= b.H && b.droite <= b.W && !b.coupe, `légende entière à ${l} × ${h} ${JSON.stringify(b)}`);
+    const avant = await enTete();
+    await prendre();
+    await attendre(80);
+    const t = await enTete();
+    verifier(t.deborde <= 0 && !t.coupes.length && /^3 notes : glisse-les\./.test(t.lu) && t.haut === avant.haut && Math.abs(t.bouton - avant.bouton) <= 16, `en-tête de la séquence à ${l} × ${h} : entier, il ne bouge pas ${JSON.stringify([avant, t])}`);
+    await page.frapper('Escape');
+  }
+  await page.taille(1440, 900);
   }
   if (partie === 'ecran') {
   /* ---- le Slicer ---- */

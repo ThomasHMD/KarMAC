@@ -595,12 +595,13 @@ export async function gestes(nav, srv, verifier) {
   }
 
   // la barre au plus plein : son sur le Mac, micro refusé ou accordé (volume et niveau montrés), tonalité au nom le plus long avec des pistes à part, réglage
-  // changé, annulation possible ; rien ne se touche, rien n'est coupé
+  // changé, annulation possible, LOOP | SONG affiché (KARMA 3.2) ; rien ne se touche, rien n'est coupé
   // (`maj` : avec le bouton de mise à jour de KARMA)
   for (const [l, h, micro, maj] of [[2560, 1308], [2560, 1280], [1920, 1080], [1440, 900], [1280, 800]].flatMap(([x, y]) => ['', '&maj=nouvelle'].flatMap((m) => [[x, y, 'refusé', m], [x, y, 'accordé', m]]))) {
     const b = await nav.page(l, h);
     await b.aller(adresse(srv.url, `${micro === 'refusé' ? '&scenario=micro-refuse' : ''}${maj}`));
     const s = await js(b, `const { karma, histoire } = ctx;
+      Object.defineProperty(karma.etat, 'modeChanson', { get: () => false, set() {} });
       await ctx.transaction('essai', async () => { karma.regler(0, 25, 6); karma.regler(0, 26, 14); karma.regler(1, 26, 6); karma.regler(1, 25, 2); karma.regler(2, 25, 4); await karma.vider(); });
       await dormir(900);
       const barre = document.querySelector('.barre');
@@ -611,7 +612,7 @@ export async function gestes(nav, srv, verifier) {
       const nom = (e) => (e.textContent.trim().slice(0, 18) || e.className || e.type);
       const touche = []; for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (r[j][1].left < r[i][1].right - 0.5 && r[j][1].top < r[i][1].bottom - 1 && r[i][1].top < r[j][1].bottom - 1) touche.push(nom(r[i][0]) + ' / ' + nom(r[j][0]));
       const coupe = vus.filter((e) => !e.matches('select, input') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('.ic, .bulle-i')).map(nom);
-      return { touche, coupe, wav: document.querySelector('.wav-bouton').textContent.trim(), maj: Boolean(document.querySelector('.maj-bouton')?.getClientRects().length), deborde: Math.round(r.at(-1)[1].right - barre.getBoundingClientRect().right), tonalite: document.querySelector('.tn-bouton').textContent };
+      return { touche, coupe, wav: document.querySelector('.wav-bouton').textContent.trim(), maj: Boolean(document.querySelector('.maj-bouton')?.getClientRects().length), mode: Boolean(barre.querySelector('.mode-lecture').getClientRects().length), deborde: Math.round(r.at(-1)[1].right - barre.getBoundingClientRect().right), tonalite: document.querySelector('.tn-bouton').textContent };
       };
       const repos = mesurer();
       // puis pendant une prise du son : « ■ 15:00 » à la place de « WAV »
@@ -622,23 +623,26 @@ export async function gestes(nav, srv, verifier) {
       await ctx.pont.appeler('wav.arreter');
       return { repos, prise };`);
     for (const [quand, x] of [['', s.repos], [', son en cours d’enregistrement', s.prise]]) {
-      verifier(`${l}x${h}, micro ${micro}${maj && ', mise à jour annoncée'}${quand}, barre au plus plein : rien ne se touche ni n’est coupé`, !x.touche.length && !x.coupe.length && x.deborde <= 0 && x.maj === Boolean(maj) && (quand ? /^■ \d+:\d\d$/.test(x.wav) : x.wav === 'WAV'), JSON.stringify(x));
+      verifier(`${l}x${h}, micro ${micro}${maj && ', mise à jour annoncée'}${quand}, barre au plus plein : rien ne se touche ni n’est coupé`, !x.touche.length && !x.coupe.length && x.deborde <= 0 && x.mode && x.maj === Boolean(maj) && (quand ? /^■ \d+:\d\d$/.test(x.wav) : x.wav === 'WAV'), JSON.stringify(x));
     }
   }
 
-  // à sa taille (2560 × 1308) : « Boucle », « Garder une version » et les pistes à part en toutes lettres, jamais « +2 »
+  // à sa taille (2560 × 1308) : « Garder une version » et les pistes à part en toutes lettres, jamais « +2 » ; devant A à D,
+  // « Boucle » n'a plus la place à côté de LOOP | SONG : le groupe garde son nom pour les lecteurs d'écran
   for (const [mode, casque, maj] of [['son sur le Mac', false, ''], ['casque', true, ''], ['son sur le Mac, mise à jour annoncée', false, '&maj=nouvelle']]) {
     const g = await nav.page(2560, 1308);
     await g.aller(adresse(srv.url, maj));
-    const vu = await js(g, `${casque ? "[...document.querySelectorAll('.barre .ecoute .btn')][1].click();" : ''}
+    const vu = await js(g, `Object.defineProperty(ctx.karma.etat, 'modeChanson', { get: () => false, set() {} });
+      ${casque ? "[...document.querySelectorAll('.barre .ecoute .btn')][1].click();" : ''}
       await ctx.transaction('essai', async () => { ctx.karma.regler(1, 25, 2); ctx.karma.regler(2, 25, 4); await ctx.karma.vider(); });
       await dormir(1200);
       const barre = document.querySelector('.barre');
       const vus = (e) => e.getClientRects().length && getComputedStyle(e).clipPath === 'none' && getComputedStyle(e).visibility !== 'hidden';
       const lu = (s) => [...barre.querySelectorAll(s)].filter(vus).map((e) => e.textContent).join(' ');
       const fin = Math.max(...[...barre.querySelectorAll('.bloc.droite > *')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().right));
-      return [lu('.lib-parties'), lu('.sv-sauver .sv-long'), lu('.tn-apart, .tn-apart-court'), Math.round(fin - barre.getBoundingClientRect().right)];`);
-    verifier(`2560x1308, ${mode} : « Boucle », « une version », « + 2 pistes à part » à l’écran, rien ne déborde`, vu[0] === 'Boucle' && vu[1].trim() === 'une version' && vu[2] === '+ 2 pistes à part' && vu[3] <= 0, JSON.stringify(vu));
+      const nom = barre.querySelector('.tn-nom');
+      return [barre.querySelector('.parties').getAttribute('aria-label'), lu('.mode-lecture .btn'), lu('.sv-sauver .sv-long'), lu('.tn-apart, .tn-apart-court'), Math.round(fin - barre.getBoundingClientRect().right), barre.scrollWidth - barre.clientWidth, nom.scrollWidth - nom.clientWidth];`);
+    verifier(`2560x1308, ${mode} : A à D nommées, LOOP et SONG, « une version », « + 2 pistes à part » à l’écran, rien ne déborde ni ne s’abrège`, vu[0] === 'Charger la boucle A, B, C ou D' && vu[1] === 'LOOP SONG' && vu[2].trim() === 'une version' && vu[3] === '+ 2 pistes à part' && vu.slice(4).every((x) => x <= 0), JSON.stringify(vu));
   }
 
   // « Tonique » et « Gamme » ne nomment qu’une chose : la piste ; l’acid et la suite d’accords disent ce qu’ils règlent

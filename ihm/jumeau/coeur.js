@@ -90,6 +90,25 @@ export async function creerCoeur(octetsWasm) {
       x.kj_out_take();
       return sortie.subarray(0, k);
     }),
+    // LA PRISE (rendu.js) : le son de l'USB, 16 bits stéréo à 44 100 Hz. tour() avance de 704 trames et rend une vue à copier
+    // avant le tour suivant. depart(), fin() : les trames, depuis l'ouverture, où la lecture a commencé et fini ; null avant.
+    prise: x.kj_prise && ((graine = 0) => {
+      x.kj_prise(1, graine >>> 0);
+      const lue = (v) => (v >>> 0 === 0xFFFFFFFF ? null : v >>> 0);
+      return {
+        tour() {
+          x.kj_run(1, 1);
+          x.kj_out_take();
+          return new Int16Array(x.memory.buffer, x.kj_pcm_ptr(), 1408);
+        },
+        depart: () => lue(x.kj_prise_depart()),
+        fin: () => lue(x.kj_prise_fin()),
+      };
+    }),
+    modeChanson(oui) { x.kj_chanson(oui ? 1 : 0); },
+    // Toute la machine, pour y revenir : le même départ rejoue les mêmes échantillons.
+    photo: () => new Uint8Array(x.memory.buffer).slice(),
+    revenir(photo) { new Uint8Array(x.memory.buffer).set(photo); },
     generationEcran: () => x.kj_screen_gen(),
     // RGB565 (octets dans l'ordre de l'écran : fort puis faible) -> RGBA.
     ecran() {

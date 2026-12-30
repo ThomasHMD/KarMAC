@@ -732,7 +732,7 @@ async function telecommande() {
   const karma = { etat: { connecte: true, pret: true, globaux: [95], pistes: [{}, {}, {}, {}], surcharge: null }, nomSon: (i) => `son ${i + 1}` };
   let etat = null;
   const ctx = { karma, miroir: null, lecture, pont: { sur: (_, f) => { etat = f; }, appeler: async (o) => { faits.push(o); } },
-    pisteParPiste: () => faits.push('pistes'), arreterSerie: null, histoire: { annuler: async () => faits.push('annuler') }, hasard: { tirer: async (i) => faits.push(`random ${i}`) } };
+    pisteParPiste: () => faits.push('pistes'), chansonDUnCoup: () => faits.push('chanson'), choisirMode: async (oui) => faits.push(oui ? 'song' : 'loop'), arreterSerie: null, histoire: { annuler: async () => faits.push('annuler') }, hasard: { tirer: async (i) => faits.push(`random ${i}`) } };
   const piloter = creerPilote(ctx);
   etat({ relais: { marche: true, retard: 10 }, tempo: { synchro: true } });
   const refus = (o, p) => piloter(o, p).then(() => null, (e) => e.message);
@@ -742,15 +742,17 @@ async function telecommande() {
   verifier(faits.slice(2).join() === 'random 3,annuler', `Random et annulation (${faits})`);
   verifier(/piste/.test(await refus('random', 5)) && /piste/.test(await refus('random')) && /inconnu/.test(await refus('effacer')) && faits.length === 4, 'piste ou ordre faux : refusé, rien de fait');
   const e = await piloter('etat');
-  verifier(e.synchro && e.bpm === 95 && e.pistes[2] === 'son 3' && e.relais.retard === 10 && ORDRES.length === 8, `état (${JSON.stringify(e)})`);
+  verifier(e.synchro && e.bpm === 95 && e.pistes[2] === 'son 3' && e.relais.retard === 10 && ORDRES.length === 11, `état (${JSON.stringify(e)})`);
   faits.length = 0;
   await piloter('finprise'); await piloter('prise');
-  await piloter('enregistrer-pistes');
-  etat({ wav: { mode: 'direct' } }); await piloter('prise'); await piloter('enregistrer-pistes'); await piloter('finprise');
+  await piloter('enregistrer-pistes'); await piloter('enregistrer-chanson');
+  etat({ wav: { mode: 'direct' } }); await piloter('prise'); await piloter('enregistrer-pistes'); await piloter('enregistrer-chanson'); await piloter('finprise');
   ctx.arreterSerie = () => faits.push('série arrêtée');
   etat({ wav: { mode: 'serie' } }); await piloter('prise'); await piloter('finprise');
-  verifier(faits.join() === 'wav.direct,pistes,wav.arreter,série arrêtée', `prise : une seule à la fois ; finprise arrête aussi « piste par piste » (${faits})`);
+  verifier(faits.join() === 'wav.direct,pistes,chanson,wav.arreter,série arrêtée', `prise : une seule à la fois ; finprise arrête aussi « piste par piste » (${faits})`);
   verifier(/inconnu/.test(await refus('pistes')), '« pistes » seul ne lance plus rien');
+  faits.length = 0; await piloter('song'); await piloter('loop');
+  verifier(faits.join() === 'song,loop', `LOOP et SONG : le mode seulement (${faits})`);
   karma.etat.pret = false;
   verifier(/prêt/.test(await refus('lecture')) && (await piloter('etat')).connecte, 'FM-1 pas prêt : l’état répond, le reste refuse');
 }

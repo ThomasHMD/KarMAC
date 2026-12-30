@@ -14,7 +14,8 @@
 //       nomSon(moteur, preset) -> texte, PARAMETRES, PAR_CLE, MOTEURS, MOTIFS_SLICER, TABLES, GROUPES
 //     },
 //     choix,      // EventTarget : piste (0..3), pas (0..63|null), voie (0..15) ; choisirPiste(i), choisirPas(i),
-//                 // choisirVoie(i) ; événement 'change' {detail: {quoi: 'piste'|'pas'|'voie'}}
+//                 // choisirVoie(i) ; événement 'change' {detail: {quoi: 'piste'|'pas'|'voie'|'plusieurs'|'lot'}}
+//                 // plusieurs, lot, grille : plusieurs notes à la fois (composants/plusieurs.js)
 //     lecture,    // joue, basculer(), arreter(), sur(fn) : Lecture et Arrêt, d'après ce que la machine fait vraiment (lecture.js)
 //     histoire,   // ajouter({libelle, annuler, refaire}) ; annuler(), refaire() ; événement 'change'
 //     effets,     // les gestes sur un réglage qui fait réécrire la séquence ou le kit (effets.js)
@@ -365,7 +366,7 @@ class Modifie extends EventTarget {
 
 export function creerContexte({ pont, karma, jumeau = null, miroir = null }) {
   const choix = new EventTarget();
-  Object.assign(choix, { piste: 0, pas: null, voie: 0 });
+  Object.assign(choix, { piste: 0, pas: null, voie: 0, plusieurs: false, lot: null, grille: null });
   const poser = (quoi, v) => {
     if (choix[quoi] === v) return;
     choix[quoi] = v;
@@ -379,6 +380,8 @@ export function creerContexte({ pont, karma, jumeau = null, miroir = null }) {
   };
   choix.choisirPas = (i) => poser('pas', i);
   choix.choisirVoie = (i) => poser('voie', i);
+  choix.choisirPlusieurs = (oui) => poser('plusieurs', oui);
+  choix.poserLot = (lot) => poser('lot', lot);
   karma.sur('change', ({ portee, piste }) => {
     // Changer le son d'une autre piste la choisit sur la machine : on remet la piste que l'écran montre.
     if (portee === 'tout' && piste !== undefined && piste !== choix.piste && karma.etat.connecte) karma.choisirPiste(choix.piste).catch(() => {});

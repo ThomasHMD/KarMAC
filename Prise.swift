@@ -124,6 +124,78 @@ final class Brut {
     }
 }
 
+// MARK: - Où vont les fichiers
+
+/// Le dossier des enregistrements : celui qui a été choisi, `defaut` quand il manque. `travail` garde les bruts des prises
+/// en cours, sur le disque du Mac : jamais dans le dossier choisi, souvent synchronisé.
+struct Lieu {
+    var choisi: URL?
+    let defaut: URL, travail: URL
+
+    /// Le dossier réel à cet instant ; `avis` quand ce n'est pas celui qui a été choisi.
+    func reel() -> (dossier: URL, avis: String?) {
+        guard let choisi, choisi.path != defaut.path else { return (defaut, nil) }
+        guard let cause = Lieu.refus(choisi) else { return (choisi, nil) }
+        return (defaut, avis(cause))
+    }
+    func avis(_ cause: String) -> String { "\(cause) : l’enregistrement est dans \(Lieu.enClair(defaut))." }
+
+    /// Les dossiers où une prise interrompue peut attendre ; le second servait avant que le dossier se choisisse.
+    var travaux: [URL] {
+        let ancien = defaut.appendingPathComponent(".en-cours")
+        return ancien.path == travail.path ? [travail] : [travail, ancien]
+    }
+
+    /// Pourquoi un dossier choisi ne peut rien recevoir ; nil : tout va bien. Il n'est jamais créé : disque débranché,
+    /// recréer /Volumes/X écrirait en silence sur le disque de démarrage.
+    static func refus(_ u: URL) -> String? {
+        var dossier: ObjCBool = false
+        let la = FileManager.default.fileExists(atPath: u.path, isDirectory: &dossier) && dossier.boolValue
+        let vrai = u.resolvingSymlinksInPath().pathComponents                 // /Volumes/<disque de démarrage> : un lien vers /
+        if vrai.count > 2, vrai[1] == "Volumes", !branche("/Volumes/" + vrai[2]) { return "Le disque « \(vrai[2]) » n’est pas branché" }
+        if !la { return "Le dossier « \(u.lastPathComponent) » est introuvable" }
+        return access(u.path, W_OK) == 0 ? nil : "Le dossier « \(u.lastPathComponent) » refuse l’écriture"
+    }
+    /// Un dossier qu'on vient de choisir : `refus`, puis la place à l'écart que demande `Wav.ranger`. macOS peut poser ici sa
+    /// question sur les disques externes, tant que quelqu'un est devant l'écran.
+    static func essayer(_ u: URL) -> String? {
+        if let non = refus(u) { return non }
+        do {
+            try FileManager.default.removeItem(at: FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: u, create: true))
+            return nil
+        } catch { return "Le dossier « \(u.lastPathComponent) » refuse l’écriture" }
+    }
+    /// Un /Volumes/X resté là sans son disque n'est qu'un dossier du disque de démarrage.
+    private static func branche(_ chemin: String) -> Bool {
+        var s = statfs()
+        guard statfs(chemin, &s) == 0 else { return false }
+        return withUnsafeBytes(of: &s.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }.hasPrefix("/Volumes/")
+    }
+
+    /// Le chemin comme il se lit : « ~ » pour le dossier personnel.
+    static func lisible(_ u: URL) -> String { (u.path as NSString).abbreviatingWithTildeInPath }
+    static func enClair(_ u: URL) -> String {
+        let s = lisible(u)
+        return s == "~/Music/FM-1/Enregistrements" ? "Musique > FM-1 > Enregistrements" : s
+    }
+
+    /// Octets libres là où sera ce dossier (pas forcément encore créé).
+    static func libre(_ u: URL) -> Int64 {
+        var u = URL(fileURLWithPath: u.path)
+        while !FileManager.default.fileExists(atPath: u.path), u.path != "/" { u.deleteLastPathComponent() }
+        let v = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return v?.volumeAvailableCapacityForImportantUsage.flatMap { $0 > 0 ? $0 : nil } ?? v?.volumeAvailableCapacity.map(Int64.init) ?? .max
+    }
+    static func plein(_ u: URL) -> String {
+        let nom = try? URL(fileURLWithPath: u.path).resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
+        return "Pas assez de place sur le disque" + (nom.map { " « \($0) »" } ?? "")
+    }
+    static func memeVolume(_ a: URL, _ b: URL) -> Bool {
+        var x = stat(), y = stat()
+        return stat(a.path, &x) == 0 && stat(b.path, &y) == 0 && x.st_dev == y.st_dev
+    }
+}
+
 // MARK: - Des bruts aux fichiers
 
 /// Un fichier à fabriquer : des canaux d'un brut, additionnés à gauche, et à droite s'il est stéréo.
@@ -142,10 +214,12 @@ struct Prise: Codable {
     var taux: Int
     var dossier: Bool                                  // plusieurs fichiers : un dossier
     var voies: [Voie]
+    var inacheve: Bool? = nil                          // son calculé encore incomplet : coupé, il se jette et se recalcule
 }
 
 struct Fabriquee {
     let url: URL, nom: String, secondes: Double, gainDb: Double, fichiers: [String]
+    var avis: String? = nil                            // rangé ailleurs que dans le dossier choisi
 }
 
 enum Wav {
@@ -165,9 +239,11 @@ enum Wav {
         return [v("Mix", [0, 1, 2, 3, 4], [0, 1, 2, 3, 5])] + pistes + [v("4 Batterie", [3]), v("Effets", [4], [5])]
     }
 
-    static func propre(_ s: String) -> String {
-        let n = String(s.map { "/:\\".contains($0) ? "-" : $0 }.prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty || n.hasPrefix(".") ? "Piste" : n
+    static func propre(_ s: String, sinon: String = "Piste") -> String {
+        var n = String(s.map { "/:\\".contains($0) || $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "-" : $0 }.prefix(40))
+        while n.utf8.count > 200 { n.removeLast() }           // un nom de fichier tient en 255 octets, suite comprise
+        n = n.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty || n.hasPrefix(".") ? sinon : n
     }
 
     static func base(_ date: Date = Date()) -> String {
@@ -308,63 +384,105 @@ enum Wav {
         return (noms.sorted(), longueur, Double(gain))
     }
 
-    /// Met le résultat à sa place sans jamais écraser : « nom (2) ». Un renommage : jamais de fichier à moitié fait.
+    /// Renomme sans jamais écraser : 0, ou l'erreur (EEXIST : place prise ; EXDEV : un autre volume).
+    private static func renommer(_ a: URL, _ b: URL) -> Int32 {
+        if renamex_np(a.path, b.path, UInt32(RENAME_EXCL)) == 0 { return 0 }
+        let e = errno
+        guard e == ENOTSUP || e == EINVAL else { return e }   // disque qui ne sait pas refuser d'écraser (réseau, exFAT)
+        if FileManager.default.fileExists(atPath: b.path) { return EEXIST }
+        return rename(a.path, b.path) == 0 ? 0 : errno
+    }
+
+    /// Met le résultat à sa place sans jamais écraser : « nom (2) ». Toujours un renommage : jamais de fichier à moitié fait.
+    /// Vers un autre volume, la copie se fait d'abord à l'écart sur ce volume (dossier de remplacement de macOS).
     static func ranger(_ source: URL, dans dossier: URL, base: String, suite: String) throws -> URL {
+        let gestion = FileManager.default
+        var source = source, ecart: URL?
+        defer { if let ecart { try? gestion.removeItem(at: ecart) } }
         var n = 1
-        while true {
+        while n < 1000 {
             let but = dossier.appendingPathComponent("\(base)\(n > 1 ? " (\(n))" : "")\(suite)")
-            if !FileManager.default.fileExists(atPath: but.path) {
-                do { try FileManager.default.moveItem(at: source, to: but); return but }
-                catch { if !FileManager.default.fileExists(atPath: but.path) || n > 999 { throw error } }
+            let e = renommer(source, but)
+            if e == 0 { return but }
+            if e == EEXIST { n += 1; continue }
+            guard e == EXDEV, ecart == nil else { throw PanneWav(message: "Impossible d’écrire dans \(Lieu.enClair(dossier)) (\(String(cString: strerror(e))))") }
+            let dedans = (try? gestion.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []       // vide : un fichier
+            let taille = (dedans.isEmpty ? [source] : dedans).reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            guard Lieu.libre(dossier) > taille + 50_000_000 else { throw PanneWav(message: Lieu.plein(dossier)) }
+            ecart = try gestion.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: dossier, create: true)
+            let copie = ecart!.appendingPathComponent(source.lastPathComponent)
+            try gestion.copyItem(at: source, to: copie)
+            // Écrits pour de bon avant d'être montrés : les bruts s'effacent juste après.
+            for f in dedans.isEmpty ? [copie] : dedans.map({ copie.appendingPathComponent($0.lastPathComponent) }) {
+                let h = try FileHandle(forWritingTo: f)
+                defer { try? h.close() }
+                try h.synchronize()
             }
-            n += 1
+            source = copie
         }
+        throw PanneWav(message: "Trop de fichiers du même nom")
     }
 
     /// Finit la prise dont les bruts et prise.json sont dans `temp`, puis efface `temp`. En échec, `temp` reste.
-    static func fabriquer(_ temp: URL, dans dossier: URL) throws -> Fabriquee? {
+    /// Le dossier choisi manque ou ne peut pas recevoir le fichier : dans `defaut`, et `avis` le dit.
+    static func fabriquer(_ temp: URL, dans lieu: Lieu) throws -> Fabriquee? {
         let prise = try JSONDecoder().decode(Prise.self, from: Data(contentsOf: temp.appendingPathComponent("prise.json")))
         let ici = temp.appendingPathComponent("fichiers")
         try? FileManager.default.removeItem(at: ici)          // un essai précédent resté à moitié
         try FileManager.default.createDirectory(at: ici, withIntermediateDirectories: true)
         guard let r = try ecrire(prise, bruts: temp, ici: ici) else { try? FileManager.default.removeItem(at: temp); return nil }
-        let url = prise.dossier
-            ? try ranger(ici, dans: dossier, base: prise.base, suite: "")
-            : try ranger(ici.appendingPathComponent(r.noms[0]), dans: dossier, base: prise.base, suite: ".wav")
+        func poser(_ dossier: URL) throws -> URL {
+            if dossier.path == lieu.defaut.path { try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true) }
+            return prise.dossier ? try ranger(ici, dans: dossier, base: prise.base, suite: "")
+                : try ranger(ici.appendingPathComponent(r.noms[0]), dans: dossier, base: prise.base, suite: ".wav")
+        }
+        var (dossier, avis) = lieu.reel()
+        let url: URL
+        do { url = try poser(dossier) }
+        catch where dossier.path != lieu.defaut.path {
+            NSLog("wav : %@", "\(error)")
+            avis = lieu.avis((error as? PanneWav)?.message ?? "Impossible d’écrire dans \(Lieu.enClair(dossier))")
+            dossier = lieu.defaut
+            url = try poser(dossier)
+        }
         try? FileManager.default.removeItem(at: temp)
-        return Fabriquee(url: url, nom: url.lastPathComponent, secondes: Double(r.trames) / Double(prise.taux),
-                         gainDb: 20 * log10(r.gain), fichiers: r.noms)
+        return Fabriquee(url: url, nom: nom(url), secondes: Double(r.trames) / Double(prise.taux),
+                         gainDb: 20 * log10(r.gain), fichiers: prise.dossier ? r.noms : [nom(url)], avis: avis)
     }
+
+    /// Le nom pour la page : une URL rend « é » en deux caractères, et JavaScript ne le trouve pas égal à « é ».
+    private static func nom(_ u: URL) -> String { u.lastPathComponent.precomposedStringWithCanonicalMapping }
 
     static func noter(_ prise: Prise, _ temp: URL) throws {
         try JSONEncoder().encode(prise).write(to: temp.appendingPathComponent("prise.json"), options: .atomic)
     }
 
-    /// Le dossier caché d'une prise en cours, au nom du programme qui la fait.
-    static func preparer(_ dossier: URL) throws -> URL {
-        let t = dossier.appendingPathComponent(".en-cours/\(getpid())-\(UUID().uuidString)")
+    /// Le dossier d'une prise en cours, au nom du programme qui la fait.
+    static func preparer(_ travail: URL) throws -> URL {
+        let t = travail.appendingPathComponent("\(getpid())-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: t, withIntermediateDirectories: true)
         return t
     }
 
     /// Les prises restées là (appli tuée, Mac éteint, disque plein) sont finies. Celles d'un programme vivant, non.
-    /// Sans prise.json lisible ou sans aucune voie, rien à récupérer : à la Corbeille, où le brut reste repêchable.
-    static func reprendre(_ dossier: URL) -> [Fabriquee] {
-        let encours = dossier.appendingPathComponent(".en-cours")
-        let la = (try? FileManager.default.contentsOfDirectory(at: encours, includingPropertiesForKeys: nil)) ?? []
+    /// Sans prise.json lisible ou sans aucune voie, rien à récupérer : à la Corbeille, où le brut reste repêchable. Un son
+    /// calculé incomplet s'efface : la page le refait à l'identique.
+    static func reprendre(_ lieu: Lieu) -> [Fabriquee] {
+        let la = lieu.travaux.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
         return la.compactMap { t in
             guard let pid = Int32(t.lastPathComponent.prefix { $0 != "-" }), pid != getpid(), kill(pid, 0) != 0 else { return nil }
             let p = try? JSONDecoder().decode(Prise.self, from: Data(contentsOf: t.appendingPathComponent("prise.json")))
+            if p?.inacheve == true { try? FileManager.default.removeItem(at: t); return nil }
             guard p?.voies.isEmpty == false else { try? FileManager.default.trashItem(at: t, resultingItemURL: nil); return nil }
-            return (try? fabriquer(t, dans: dossier)) ?? nil
+            return (try? fabriquer(t, dans: lieu)) ?? nil
         }
     }
 
-    /// Durée lue dans l'en-tête (les nôtres : 44 octets).
+    /// Durée lue dans l'en-tête (les nôtres : 44 octets) ; nil pour un WAV fait autrement, le dossier choisi peut en avoir.
     static func duree(_ url: URL) -> Double? {
         guard let f = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? f.close() }
-        guard let d = try? f.read(upToCount: 44), d.count == 44, d.prefix(4) == Data("RIFF".utf8) else { return nil }
+        guard let d = try? f.read(upToCount: 44), d.count == 44, d.prefix(4) == Data("RIFF".utf8), d[36..<40] == Data("data".utf8) else { return nil }
         func mot(_ i: Int, _ n: Int) -> Int { (0..<n).reduce(0) { $0 | Int(d[d.startIndex + i + $1]) << (8 * $1) } }
         let debit = mot(28, 4)
         return debit > 0 ? Double(mot(40, 4)) / Double(debit) : nil
@@ -379,10 +497,75 @@ enum Wav {
             let d = v.isDirectory == true
             return d || u.pathExtension.lowercased() == "wav" ? (u, d, v.contentModificationDate ?? .distantPast) : nil
         }
-        return notees.sorted { $0.2 > $1.2 }.prefix(combien).compactMap { u, d, _ in
+        // Un dossier choisi a aussi autre chose : on cherche jusqu'à en avoir assez.
+        return Array(notees.sorted { $0.2 > $1.2 }.lazy.compactMap { u, d, _ -> [String: Any]? in
             let un = d ? ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? []).first { $0.pathExtension == "wav" } : u
             guard let un, let s = duree(un) else { return nil }
-            return ["nom": u.lastPathComponent, "duree": s, "dossier": d]
+            return ["nom": nom(u), "duree": s, "dossier": d]
+        }.prefix(combien))
+    }
+}
+
+// MARK: - Un son calculé par la page
+
+/// Des blocs d'entiers 16 bits envoyés par la page : un brut, puis une prise comme les autres, coupée nulle part (le blanc
+/// demandé au début et à la fin reste). Tout sur la même file, dans l'ordre ; `abandonner` d'où l'on veut.
+final class Calcul {
+    static let patience = 60.0                         // secondes sans bloc avant d'abandonner
+    private let temp: URL, nom: String, taux: Int, canaux: Int, trames: Int
+    private let fd: Int32
+    private var recues = 0, echec: PanneWav?, ferme = false
+    private let abandon = Atomic<Bool>(false)
+
+    static func verifier(taux: Int, canaux: Int, trames: Int) throws {
+        guard canaux == 2, (8000...192_000).contains(taux) else { throw PanneWav(message: "Son calculé refusé : il faut de la stéréo, de 8 à 192 kHz.") }
+        guard trames > 0 else { throw PanneWav(message: "Chanson vide : rien à enregistrer.") }
+        guard trames <= taux * 3600 else { throw PanneWav(message: "Chanson trop longue : une heure au plus.") }
+    }
+    /// Octets qu'il faudra sur le disque de travail : le brut (flottants) et le fichier (24 bits).
+    static func place(trames: Int, canaux: Int) -> Int64 { Int64(trames) * Int64(canaux) * 7 }
+
+    init(_ temp: URL, nom: String, taux: Int, canaux: Int, trames: Int) throws {
+        try Calcul.verifier(taux: taux, canaux: canaux, trames: trames)
+        self.temp = temp; self.nom = Wav.propre(nom, sinon: "Chanson"); self.taux = taux; self.canaux = canaux; self.trames = trames
+        try Wav.noter(Prise(base: self.nom, taux: taux, dossier: false, voies: [], inacheve: true), temp)
+        fd = open(temp.appendingPathComponent("calcul.brut").path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw PanneWav(message: "Impossible d’écrire sur le disque (\(String(cString: strerror(errno)))).") }
+    }
+    deinit { fermer() }
+
+    func abandonner() { abandon.store(true, ordering: .releasing) }
+    func fermer() { if !ferme { ferme = true; close(fd) } }
+
+    /// Un bloc refusé condamne le calcul : la suite rend la même erreur.
+    func ajouter(_ base64: String) throws {
+        if abandon.load(ordering: .acquiring) { throw PanneWav(message: "Enregistrement annulé.") }
+        if let echec { throw echec }
+        do { try prendre(base64) } catch { echec = error as? PanneWav; throw error }
+    }
+    private func prendre(_ base64: String) throws {
+        guard let d = Data(base64Encoded: base64) else { throw PanneWav(message: "Son calculé illisible : un bloc est abîmé.") }
+        guard d.count % (canaux * 2) == 0 else { throw PanneWav(message: "Son calculé refusé : un bloc de \(d.count) octets ne fait pas un nombre entier de trames.") }
+        let n = d.count / 2
+        guard recues + n / canaux <= trames else { throw PanneWav(message: "Son calculé refusé : plus long qu’annoncé (\(trames) trames).") }
+        guard n > 0 else { return }
+        let x = [Float](unsafeUninitializedCapacity: n) { sortie, faits in
+            d.withUnsafeBytes { o in
+                for i in 0..<n { sortie[i] = Float(Int16(littleEndian: o.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768 }
+            }
+            faits = n
         }
+        guard x.withUnsafeBytes({ Brut.ecrireTout(fd, $0.baseAddress!, $0.count) }) else { throw PanneWav(message: "Le disque est plein.") }
+        recues += n / canaux
+    }
+
+    /// Tout est là : la prise est notée entière, prête pour `Wav.fabriquer` (et pour la reprise si le Mac s'éteint).
+    func finir() throws {
+        if abandon.load(ordering: .acquiring) { throw PanneWav(message: "Enregistrement annulé.") }
+        if let echec { throw echec }
+        guard recues == trames else { throw PanneWav(message: "Son calculé incomplet : \(recues) trames reçues sur \(trames).") }
+        fermer()
+        let voie = Voie(nom: "Mix", brut: "calcul.brut", canaux: canaux, gauche: [0], droite: [1], debut: 0, duree: trames)
+        try Wav.noter(Prise(base: nom, taux: taux, dossier: false, voies: [voie]), temp)
     }
 }
