@@ -4,20 +4,20 @@
 
 **A whole song to WAV, without playing it**
 
-- In the **WAV** menu, **La chanson, d'un coup** renders the whole song on the Mac in a few seconds. The FM-1 does not play, so nothing overloads it
-- **Avant** and **Après** keep 0, 5, 10 or 15 seconds before and after the song. The texture (rain, wind, vinyl…) is heard there, with a short fade
+- In the **WAV** menu, "La chanson, d'un coup" (the whole song at once) renders the whole song on the Mac in a few seconds. The FM-1 does not play, so nothing overloads it
+- "Avant" and "Après" (before and after) keep 0, 5, 10 or 15 seconds before and after the song. The texture (rain, wind, vinyl…) is heard there, with a short fade
 - It is the same KARMA with the same settings, so the same notes, but not the same take sample for sample. Your USR1 to USR4 sounds are missing from it, and the menu says so
-- **Changer…** picks the folder the recordings go to, on another disk if you like
+- "Changer…" (change) picks the folder the recordings go to, on another disk if you like
 
 **Several notes at once**
 
-- The **Sélectionner** button, or ⌘-drag, selects notes or drum hits. ⌘-click adds or removes one, ⌘A takes them all
+- The "Sélectionner" (select) button, or ⌘-drag, selects notes or drum hits. ⌘-click adds or removes one, ⌘A takes them all
 - Drag one of them and they all move. Option copies them, Delete erases them, ⌘D repeats them right after
 - One ⌘Z undoes it all. It works in the grid and in the full sequencer
 
 **LOOP or SONG**
 
-- Two buttons next to **Lecture** pick what it plays: your loop, or the whole song. Nothing starts when you click them. This needs a KARMA that answers over USB (see Limits in the README)
+- Two buttons next to "Lecture" (play) pick what it plays: your loop, or the whole song. Nothing starts when you click them. This needs a KARMA that answers over USB (see Limits in the README)
 
 Back up your FM-1 first all the same.
 
