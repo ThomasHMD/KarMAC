@@ -209,6 +209,27 @@ const PARTIES = {
     }
   },
 
+  /* ---- l'écran simulé : ses lettres A à D sont celles de la chanson ouverte ---- */
+  async ecran(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('A', { bpm: 95, graine: 2 })];
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: enFichier('Démo', x) }));
+    const lettres = (voulu) => b.page.eval(async (v) => {
+      const { ctx } = window.fm1; let vu = '';
+      for (let n = 0; n < 20 && vu !== v; n++) {
+        await new Promise((r) => setTimeout(r, 200)); vu = '';
+        for (let k = 0; k < 4; k++) if ((await ctx.jumeau.sysex(9, [2, k]))[2] === 1) vu += 'ABCD'[k];
+      }
+      return vu;
+    }, voulu);
+    ok(await lettres('AB') === 'AB', 'à l’ouverture : A et B');
+    await b.ouvrir();
+    await b.clicPlace(2); let vu = await lettres('A'); ok(vu === 'A', `SONG 2 ouverte : A seule (${vu})`);
+    await b.defaire(); vu = await lettres('AB'); ok(vu === 'AB', `annulé : A et B (${vu})`);
+    await b.ouvrir(); await b.clicPlace(2); await b.clicPlace(1); vu = await lettres('AB'); ok(vu === 'AB', `aller-retour : A et B (${vu})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
   /* ---- un autre FM-1 au bout du câble, avec la mémoire laissée par le premier ---- */
   async autreFm1(ok) {
     const [x, y] = [chanson('AB', { graine: 1 }), chanson('A', { bpm: 95, graine: 2 })];

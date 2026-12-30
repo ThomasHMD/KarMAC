@@ -75,6 +75,7 @@ export class Miroir {
   #mesure = null;                 // {trajet, ecart} : heure du Mac moins heure de la machine, prise au trajet le plus court
   #depart = null;                 // PLAY sur la machine : {ms (à son heure), noires, bpm}
   #aRelire = new Set();           // projets rangés pendant la lecture
+  #remplis = [];                  // les emplacements A à D que le dessin a, tels que karma les disait à leur lecture
   #retardSon = 0;                 // ms ajoutées à l'heure de l'ancre : le dessin seul, rien d'autre ne s'y cale
   #son = null;                    // le dernier début de son entendu par le relais (heure du Mac)
   joue = false;
@@ -232,6 +233,7 @@ export class Miroir {
     this.#chargement = true;
     return this.#enFile(async () => {
       await this.#jumeau.accorder?.(this.#karma.etat.machine.version);
+      this.#remplis = this.#emplacements();
       const objects = await this.#karma.lireObjets({ objets: OBJETS });
       const sauvegarde = { format: 'sloop-backup', version: 1, firmware: this.#karma.etat.machine.version, objects };
       await this.#jumeau.lecture(false);
@@ -244,12 +246,20 @@ export class Miroir {
     }).finally(() => { this.#chargement = false; });
   }
 
+  #emplacements = () => [...(this.#karma.etat.projets ?? [])];
+
+  // Une chanson ouverte change A à D d'un coup : ceux qui se sont remplis ou vidés sont relus.
+  #relireRemplis() {
+    this.#emplacements().forEach((plein, k) => { if (!this.#chargement && plein !== this.#remplis[k]) this.#relireProjet(k + 1); });
+  }
+
   // Un projet enregistré sur la machine : ce seul emplacement est relu.
   // En lecture, le jumeau refuse d'écrire, comme la machine : à l'arrêt.
   #relireProjet(numero) {
     if (this.#suit || this.joue) { this.#aRelire.add(numero); return null; }
     return this.#enFile(async () => {
       const id = numero + 1;
+      this.#remplis[numero - 1] = this.#emplacements()[numero - 1];
       const [lu] = await this.#karma.lireObjets({ objets: [id] });
       const objects = [...await lireObjets(this.#j, { objets: [0, 1] }), lu];
       await restaurerObjets(this.#j, { format: 'sloop-backup', version: 1, objects }, { objets: [id] });
@@ -307,7 +317,7 @@ export class Miroir {
     }
     if (this.#applique) return;                   // ce que le geste en cours écrit : recopié à la fin
     if (portee === 'projets') { this.#relireProjet(id); return; }
-    if (portee === 'tout') { this.#plus('accord', 200, () => this.accorder()); return; }
+    if (portee === 'tout') { this.#relireRemplis(); this.#plus('accord', 200, () => this.accorder()); return; }
     if (origine === 'jumeau') return;
     if (portee === 'param') this.#enFile(() => j(CMD.TRACK_PARAM, [piste, id, ...v14(valeur)]));
     else if (portee === 'global' && estTonalite(id)) {        // comme karma.js : batterie choisie, sinon la page ACID GEN réécrit
