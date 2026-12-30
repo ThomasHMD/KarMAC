@@ -509,33 +509,41 @@ enum Wav {
 // MARK: - Un son calculé par la page
 
 /// Des blocs d'entiers 16 bits envoyés par la page : un brut, puis une prise comme les autres, coupée nulle part (le blanc
-/// demandé au début et à la fin reste). Tout sur la même file, dans l'ordre ; `abandonner` d'où l'on veut.
+/// demandé au début et à la fin reste). Avec `voies`, un dossier d'autant de fichiers de `trames` trames, reçus l'un après
+/// l'autre. Tout sur la même file, dans l'ordre ; `abandonner` d'où l'on veut.
 final class Calcul {
     static let patience = 60.0                         // secondes sans bloc avant d'abandonner
-    private let temp: URL, nom: String, taux: Int, canaux: Int, trames: Int
-    private let fd: Int32
-    private var recues = 0, echec: PanneWav?, ferme = false
+    private let temp: URL, nom: String, taux: Int, canaux: Int, trames: Int, noms: [String], dossier: Bool
+    private var fd: Int32 = -1, rang = 0                // le brut en cours
+    private var recues = 0, echec: PanneWav?
     private let abandon = Atomic<Bool>(false)
 
-    static func verifier(taux: Int, canaux: Int, trames: Int) throws {
+    static func verifier(taux: Int, canaux: Int, trames: Int, voies: [String] = []) throws {
         guard canaux == 2, (8000...192_000).contains(taux) else { throw PanneWav(message: "Son calculé refusé : il faut de la stéréo, de 8 à 192 kHz.") }
-        guard trames > 0 else { throw PanneWav(message: "Chanson vide : rien à enregistrer.") }
-        guard trames <= taux * 3600 else { throw PanneWav(message: "Chanson trop longue : une heure au plus.") }
+        guard trames > 0 else { throw PanneWav(message: "Rien à enregistrer.") }
+        guard trames <= taux * 3600 else { throw PanneWav(message: "Trop long : une heure par fichier au plus.") }
+        guard voies.count <= 8, Set(voies.map { Wav.propre($0).lowercased() }).count == voies.count else { throw PanneWav(message: "Son calculé refusé : deux fichiers du même nom.") }
     }
     /// Octets qu'il faudra sur le disque de travail : le brut (flottants) et le fichier (24 bits).
-    static func place(trames: Int, canaux: Int) -> Int64 { Int64(trames) * Int64(canaux) * 7 }
+    static func place(trames: Int, canaux: Int, voies: Int = 0) -> Int64 { Int64(trames) * Int64(canaux) * 7 * Int64(max(1, voies)) }
 
-    init(_ temp: URL, nom: String, taux: Int, canaux: Int, trames: Int) throws {
-        try Calcul.verifier(taux: taux, canaux: canaux, trames: trames)
-        self.temp = temp; self.nom = Wav.propre(nom, sinon: "Chanson"); self.taux = taux; self.canaux = canaux; self.trames = trames
-        try Wav.noter(Prise(base: self.nom, taux: taux, dossier: false, voies: [], inacheve: true), temp)
-        fd = open(temp.appendingPathComponent("calcul.brut").path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { throw PanneWav(message: "Impossible d’écrire sur le disque (\(String(cString: strerror(errno)))).") }
+    init(_ temp: URL, nom: String, taux: Int, canaux: Int, trames: Int, voies: [String] = []) throws {
+        try Calcul.verifier(taux: taux, canaux: canaux, trames: trames, voies: voies)
+        dossier = !voies.isEmpty
+        noms = dossier ? voies.map { Wav.propre($0) } : ["Mix"]
+        self.temp = temp; self.nom = Wav.propre(nom, sinon: dossier ? Wav.base() : "Chanson"); self.taux = taux; self.canaux = canaux; self.trames = trames
+        try Wav.noter(Prise(base: self.nom, taux: taux, dossier: dossier, voies: [], inacheve: true), temp)
+        try ouvrir()
     }
     deinit { fermer() }
 
+    private func brut(_ k: Int) -> String { "calcul-\(k + 1).brut" }
+    private func ouvrir() throws {
+        fd = open(temp.appendingPathComponent(brut(rang)).path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw PanneWav(message: "Impossible d’écrire sur le disque (\(String(cString: strerror(errno)))).") }
+    }
     func abandonner() { abandon.store(true, ordering: .releasing) }
-    func fermer() { if !ferme { ferme = true; close(fd) } }
+    func fermer() { if fd >= 0 { close(fd); fd = -1 } }
 
     /// Un bloc refusé condamne le calcul : la suite rend la même erreur.
     func ajouter(_ base64: String) throws {
@@ -549,6 +557,7 @@ final class Calcul {
         let n = d.count / 2
         guard recues + n / canaux <= trames else { throw PanneWav(message: "Son calculé refusé : plus long qu’annoncé (\(trames) trames).") }
         guard n > 0 else { return }
+        if recues == 0, rang > 0 { fermer(); try ouvrir() }
         let x = [Float](unsafeUninitializedCapacity: n) { sortie, faits in
             d.withUnsafeBytes { o in
                 for i in 0..<n { sortie[i] = Float(Int16(littleEndian: o.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32_768 }
@@ -557,15 +566,16 @@ final class Calcul {
         }
         guard x.withUnsafeBytes({ Brut.ecrireTout(fd, $0.baseAddress!, $0.count) }) else { throw PanneWav(message: "Le disque est plein.") }
         recues += n / canaux
+        if recues == trames, rang + 1 < noms.count { rang += 1; recues = 0 }          // le bloc suivant est au fichier suivant
     }
 
     /// Tout est là : la prise est notée entière, prête pour `Wav.fabriquer` (et pour la reprise si le Mac s'éteint).
     func finir() throws {
         if abandon.load(ordering: .acquiring) { throw PanneWav(message: "Enregistrement annulé.") }
         if let echec { throw echec }
-        guard recues == trames else { throw PanneWav(message: "Son calculé incomplet : \(recues) trames reçues sur \(trames).") }
+        guard rang == noms.count - 1, recues == trames else { throw PanneWav(message: "Son calculé incomplet : \(rang * trames + recues) trames reçues sur \(noms.count * trames).") }
         fermer()
-        let voie = Voie(nom: "Mix", brut: "calcul.brut", canaux: canaux, gauche: [0], droite: [1], debut: 0, duree: trames)
-        try Wav.noter(Prise(base: nom, taux: taux, dossier: false, voies: [voie]), temp)
+        let voies = noms.indices.map { Voie(nom: noms[$0], brut: brut($0), canaux: canaux, gauche: [0], droite: [1], debut: 0, duree: trames) }
+        try Wav.noter(Prise(base: nom, taux: taux, dossier: dossier, voies: voies), temp)
     }
 }

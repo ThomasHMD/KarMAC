@@ -169,6 +169,104 @@ for (const [version, fichier] of [['3.2', 'karma-3.2.wasm'], ['3.1.6', 'karma.wa
   const lue = avecTexture(base.boucle.objet, { src: 5, niveau: 33, couleur: -20, mouvement: 12, rythme: 4, quand: 1 });
   dire('la texture d’une boucle se lit', JSON.stringify(textureDe(lue)) === JSON.stringify({ 37: 5, 38: 33, 39: -20, 40: 12, 41: 4, 42: 1, 43: 0 }), JSON.stringify(textureDe(lue)));
 
+  /* ---- piste par piste : ta boucle, en LOOP ---- */
+  const separer = async (c, impulsions, passes, { graine = 7 } = {}) => {
+    const r = await creerRendu(wasm, { ...c, machine: neuf }, { graine, impulsions });
+    const m = r.mesurer();
+    const sons = passes.map((passe) => {
+      const s = new Int16Array(2 * m.trames);
+      let k = 0;
+      for (const b of r.blocs(undefined, passe)) { s.set(b, k); k += b.length; }
+      dire('chaque fichier a la longueur annoncée', k === s.length, `${k} ${s.length}`);
+      return s;
+    });
+    return { m, sons };
+  };
+  const seule = (t) => ({ seules: [t] });
+  const FOND = { seules: [], fond: true };
+  const TOUTES = [null, seule(0), seule(1), seule(2), seule(3), FOND];
+  const ajouter = (sons) => Float64Array.from(sons[0], (_, i) => sons.reduce((a, s) => a + s[i], 0));
+  const pareils = (a, b) => { let [ab, aa, bb] = [0, 0, 0]; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] ** 2; bb += b[i] ** 2; } return ab / Math.sqrt(aa * bb || 1); };
+  const ecartAu = (mix, sons) => dB(mix.map((v, i) => v - sons.reduce((a, s) => a + s[i], 0)));
+  // où une charley part : 20 ms calmes avant
+  const attaques = (s) => { const l = []; let dernier = -TAUX; for (let i = 0; i < s.length / 2; i++) if (Math.abs(s[2 * i]) > 300) { if (i - dernier > 900) l.push(i); dernier = i; } return l; };
+  const ta = (c, faire) => ({ ...c, boucle: { ...c.boucle, objet: faire(c.boucle.objet) } });
+  const avecGlobal = (o, id, valeur) => retoucher(o, (d, v) => v.setInt16(8 + 2 * id, valeur, true));
+  const [G_DUST, G_DUCK] = [27, 28];
+  // 16 doubles croches : 96 impulsions, 2 s. Les synthés assez bas pour que le limiteur du MASTER ne travaille pas.
+  const douce = (c) => ta(c, (o) => [0, 1, 2].reduce((x, t) => avecParam(x, t, 0, 60), o));
+  const enSolo = douce(chanson('A', { bpm: 120, mesures: 1 }));
+
+  const deuxTours = await separer({ ...enSolo, ordre: { recommencer: true, blocs: [{ partie: 4, mesures: 4 }] } }, 192, TOUTES);
+  dire('deux tours : 4 s de musique, puis la fin des effets ; l’ordre de la chanson ne compte pas', Math.abs(deuxTours.m.musique / TAUX - 4) < 0.002 && deuxTours.m.trames > deuxTours.m.musique && deuxTours.m.trames < deuxTours.m.musique + 10.1 * TAUX, `${deuxTours.m.musique / TAUX}`);
+  dire('les pistes et le fond superposés redonnent le mix', pareils(deuxTours.sons[0], ajouter(deuxTours.sons.slice(1))) > 0.97, String(pareils(deuxTours.sons[0], ajouter(deuxTours.sons.slice(1)))));
+  const synthes = (await separer(enSolo, 192, [{ seules: [0, 1, 2] }, seule(0), seule(1), seule(2)])).sons;
+  dire('… à l’arrondi près tant que le limiteur dort', ecartAu(synthes[0], synthes.slice(1)) < -70, String(ecartAu(synthes[0], synthes.slice(1))));
+  dire('sans texture ni DUST : le fond est muet', dB(deuxTours.sons[5]) < -90, String(dB(deuxTours.sons[5])));
+
+  // Le hasard et le DUCK : la piste seule est celle du mix.
+  const vivante = structuredClone(enSolo);
+  for (const t of [0, 2]) Object.assign(vivante.boucle.globaux.pistes[t], { 99: 4, 100: 40 });      // SEQ > PLAY : au hasard
+  for (const graine of [7, 8, 9]) {
+    const { sons } = await separer(vivante, 384, [{ seules: [0, 1, 2] }, seule(0), seule(1), seule(2)], { graine });
+    dire(`notes tirées au sort (${graine}) : les mêmes dans la piste et dans le mix`, ecartAu(sons[0], sons.slice(1)) < -70, String(ecartAu(sons[0], sons.slice(1))));
+  }
+  const [sansTirage, avecTirage] = [(await separer(enSolo, 384, [seule(2)])).sons[0], (await separer(vivante, 384, [seule(2)])).sons[0]];
+  dire('… et le tirage change bien la piste', empreinte(avecTirage) !== empreinte(sansTirage));
+  const grosse = ta(enSolo, (o) => avecGlobal(seulement(o, (t) => t === 0 || t === 3), G_DUCK, 127));
+  const [creusee, pleine] = [(await separer(grosse, 192, [seule(0)])).sons[0], (await separer(ta(enSolo, (o) => seulement(o, (t) => t === 0)), 192, [seule(0)])).sons[0]];
+  dire('le DUCK de la batterie s’entend dans la piste seule', dB(creusee) < dB(pleine) - 0.5, `${dB(creusee)} ${dB(pleine)}`);
+
+  // Rien des autres dans un fichier, ni en direct ni dans les effets ; la piste garde les siens.
+  const aBasse = ta(enSolo, (o) => seulement(o, (t) => t === 0));
+  const seulTout = await separer(aBasse, 192, [null, seule(0), seule(1), seule(3), FOND]);
+  dire('une seule piste joue : son fichier est le mix', empreinte(seulTout.sons[0]) === empreinte(seulTout.sons[1]));
+  dire('… et les autres sont muets, effets compris', seulTout.sons.slice(2).every(muet));
+  const coupeeIci = await separer(ta(enSolo, (o) => avecParam(o, 0, 40, 1)), 192, [seule(0), null]);
+  dire('une piste en Mute le reste', muet(coupeeIci.sons[0]) && !muet(coupeeIci.sons[1]));
+
+  // Tous les effets et tous les découpages : une piste sans note a un fichier vide, et la somme (batterie et fond compris) est
+  // le mix. Le son assez bas pour que le limiteur dorme. id 53 et plus : un octet, pas un mot.
+  const poser = (o, piste, liste) => retoucher(o, (d, v) => { for (const [id, x] of Object.entries(liste)) if (id < 53) v.setInt16(76 + piste * 934 + 2 * id, x, true); else d[76 + piste * 934 + 122 + Number(id) - 53] = x; });
+  const bas = ta(enSolo, (o) => avecGlobal([0, 1, 2].reduce((x, t) => poser(x, t, { 0: 30, 34: 60, 35: 70, 36: 80, 39: [-40, 30, 50][t] }), o), 25, 20));       // envois et PAN
+  const chargees = {
+    'chorus, delay, reverb, PAN': (o) => o,
+    SLICER: (o) => poser(poser(o, 0, { 45: 1, 48: 127 }), 3, { 45: 2, 48: 127 }),
+    'INSERT et DIST': (o) => poser(poser(poser(o, 0, { 53: 4, 57: 100, 33: 80 }), 1, { 53: 7, 57: 100 }), 3, { 53: 5, 57: 100 }),
+    'filtres de piste et filtre général': (o) => avecGlobal(poser(poser(o, 3, { 50: -30 }), 2, { 50: 30 }), 29, -30),
+    'longueurs et divisions différentes, SWING': (o) => avecGlobal(poser(poser(poser(poser(o, 0, { 29: 12 }), 1, { 30: 4, 29: 9 }), 2, { 29: 5, 31: 40 }), 3, { 29: 14 }), 1, 35),
+    'pluie, avec DUCK': (o) => avecTexture(avecGlobal(o, G_DUCK, 100), { src: 3, niveau: 35, quand: 1 }),
+  };
+  for (const [nom, faire] of Object.entries(chargees)) {
+    const c = ta(bas, faire);
+    const { sons } = await separer(c, 192, TOUTES);
+    dire(`${nom} : la somme est le mix`, ecartAu(sons[0], sons.slice(1)) < dB(sons[0]) - 35 && dB(sons[0]) > -40, `${ecartAu(sons[0], sons.slice(1))} ${dB(sons[0])}`);
+    for (const t of [0, 1, 2, 3]) dire(`${nom} : sans ses notes, le fichier de la piste ${t + 1} est vide`, muet((await separer(ta(c, (o) => seulement(o, (p) => p !== t)), 192, [seule(t)])).sons[0]));
+  }
+
+  // La texture et le bruit de DUST : dans le mix et dans leur fichier, pas dans les pistes.
+  const mouillee = ta(aBasse, (o) => avecTexture(o, { src: 3, niveau: 35, quand: 1 }));
+  const pluieSeule = await separer(mouillee, 192, [null, seule(0), seule(1), FOND]);
+  dire('la pluie a son fichier', dB(tranche(pluieSeule.sons[3], 1, 4)) > -55 && muet(pluieSeule.sons[2]), `${dB(tranche(pluieSeule.sons[3], 1, 4))} ${dB(pluieSeule.sons[2])}`);
+  dire('… et les deux redonnent le mix', ecartAu(pluieSeule.sons[0], [pluieSeule.sons[1], pluieSeule.sons[3]]) < -60, String(ecartAu(pluieSeule.sons[0], [pluieSeule.sons[1], pluieSeule.sons[3]])));
+  const poussiere = await separer(ta(aBasse, (o) => avecGlobal(o, G_DUST, 100)), 192, [null, seule(0), seule(1), FOND]);
+  dire('le bruit de DUST n’est que dans le fichier du fond', dB(poussiere.sons[3]) > -60 && dB(poussiere.sons[2]) < dB(poussiere.sons[3]) - 30, `${dB(poussiere.sons[3])} ${dB(poussiere.sons[2])}`);
+
+  // L'arrêt : à tous les tempos, le premier temps du tour d'après ne sonne jamais, le dernier pas sonne en entier.
+  const bords = (bpm) => ta(chanson('A', { bpm, mesures: 1 }), (o) => retoucher(seulement(o, () => false), (d) => { for (const i of [0, 15]) d[76 + 3 * 934 + 134 + 10 * i] = 16; }));
+  const rates = [];
+  for (const bpm of [40, 61, 77, 95, 101, 119, 120, 133, 147, 174, 199, 240]) {
+    for (const tours of [1, 2, 3]) {
+      const { sons, m } = await separer(bords(bpm), 96 * tours, [seule(3)]);
+      const t = (96 * tours * 60 * TAUX) / (24 * bpm);
+      const la = attaques(sons[0]);
+      const pas = t / tours / 16;
+      const attendues = Array.from({ length: tours }, (_, k) => [16 * k * pas, (16 * k + 15) * pas]).flat();
+      if (Math.abs(m.musique - t) > 33 || la.length !== attendues.length || la.some((x, k) => Math.abs(x - attendues[k]) > 0.02 * TAUX)) rates.push(`${bpm}×${tours} : ${la.map((x) => (x / TAUX).toFixed(3))} contre ${attendues.map((x) => (x / TAUX).toFixed(3))}, ${m.musique - t}`);
+    }
+  }
+  dire('arrêt au bon moment, de 40 à 240 BPM', rates.length === 0, rates.slice(0, 4).join(' ; '));
+
   /* ---- une longue chanson : la mémoire ne grandit pas avec elle ---- */
   const longue = await creerRendu(wasm, { ...chanson('AB', { ordre: 'ABABABAB', bpm: 120, mesures: 16 }), machine: neuf }, { apres: 5 });
   const depart = performance.now();

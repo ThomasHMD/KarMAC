@@ -70,8 +70,9 @@ export function resumer(objet) {
     const a = PISTE.debut + t * PISTE.taille;
     const param = (id) => vue.getInt16(a + 2 * id, true);
     const longueur = borner(param(P_SLEN), 1, NB_PAS);
+    const impulsions = longueur * PAS_EN_24[(param(P_SDIV) >>> 0) % 9];        // un tour de la piste, en 24es de temps
     // comme section_bars (arranger_scene.c) : la plus longue des quatre pistes, en mesures entières
-    tours = Math.max(tours, Math.ceil((longueur * PAS_EN_24[(param(P_SDIV) >>> 0) % 9]) / 96));
+    tours = Math.max(tours, Math.ceil(impulsions / 96));
     const pas = Array.from({ length: longueur }, (_, i) => {
       const p = a + PISTE.pas + i * PISTE.pasTaille;
       if (t === 3) {
@@ -83,7 +84,7 @@ export function resumer(objet) {
       return temps === 0 && n ? { notes: Array.from(d.subarray(p, p + n)), liaison: false } : null;
     });
     return {
-      moteur: d[a + PISTE.moteur], preset: d[a + PISTE.moteur + 1], muet: param(P_MUTE) !== 0, longueur, pas,
+      moteur: d[a + PISTE.moteur], preset: d[a + PISTE.moteur + 1], muet: param(P_MUTE) !== 0, longueur, pas, impulsions,
       ...(t === 3 && { kit: vue.getInt16(a + PISTE.kit, true) }),
     };
   });

@@ -106,6 +106,10 @@ export async function creerCoeur(octetsWasm) {
       };
     }),
     modeChanson(oui) { x.kj_chanson(oui ? 1 : 0); },
+    // Pendant une prise : STOP au bloc près après tant de trames de lecture ; n'entendre que ces pistes ([] : aucune), `fond` :
+    // le bruit de DUST avec. Tout joue quand même : les notes sont celles du mix.
+    arreterA(trames_) { x.kj_arreter_a(trames_); },
+    seules(pistes, fond) { x.kj_seules(pistes.reduce((m, t) => m | (1 << t), 0), fond ? 1 : 0); },
     // Toute la machine, pour y revenir : le même départ rejoue les mêmes échantillons.
     photo: () => new Uint8Array(x.memory.buffer).slice(),
     revenir(photo) { new Uint8Array(x.memory.buffer).set(photo); },

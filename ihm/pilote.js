@@ -2,7 +2,8 @@
 // toucher à la souris ni au clavier.
 // Chaque ordre fait ce que fait son bouton, rien de plus, et s'annule de même (⌘Z) ; aucun n'écrit dans la mémoire permanente du FM-1.
 // `prise` et `finprise` : le bouton « Ce que je joue » (un WAV dans ~/Music/FM-1/Enregistrements) ; `enregistrer-pistes` :
-// « Piste par piste », deux minutes de son environ ; `enregistrer-chanson` : « La chanson, d'un coup », sans un son.
+// « Piste par piste », `enregistrer-chanson` : « La chanson, d'un coup », sans un son (sauf la boucle que le Mac ne peut pas
+// calculer : le FM-1 la joue).
 // `finprise` les arrête tous. `loop` et `song` : les boutons LOOP | SONG.
 export const ORDRES = ['etat', 'lecture', 'arret', 'loop', 'song', 'random', 'annuler', 'prise', 'finprise', 'enregistrer-pistes', 'enregistrer-chanson'];
 

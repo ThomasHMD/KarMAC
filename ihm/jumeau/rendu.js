@@ -7,6 +7,10 @@
 //     avant, apres : secondes sans la chanson, où la texture du FM-1 (GLO > TEXTURE) s'entend
 //   r.mesurer(progres) -> {trames, musique, avant}   un premier passage, qui ne garde rien : la longueur exacte
 //   for (const bloc of r.blocs(progres))             le second : le même son, par blocs (Int16Array, stéréo)
+// « Piste par piste » : creerRendu(…, {impulsions}) joue ta boucle, en LOOP, et s'arrête après tant de 24es de temps ;
+//   r.blocs(progres, {seules: [0]}) la piste 1 seule, {seules: [], fond: true} la texture et le bruit de DUST. Chaque passage
+//   rejoue tout et ne garde que ce qu'on demande : mêmes notes, même DUCK, et les fichiers superposés redonnent le mix (au
+//   MASTER près : son limiteur et DUST déforment moins une piste seule).
 // Deux passages parce que la longueur, à déclarer d'avance, dépend de la fin des effets : la mémoire reste la même pour une
 // minute ou une heure. Ils sont identiques : même photo de la machine, même départ du hasard.
 import { CMD, ErreurSauvegarde, controlerProjet, crc32, lireObjets, lireV14, restaurerObjets, v14 } from '../karma.js';
@@ -18,6 +22,7 @@ export const TAUX = 44100;
 export const TRAMES_PAR_BLOC = 65536;     // 256 Ko
 const TOUR = 704;                         // trames par tour de la boucle de KARMA (coeur.js)
 const METRONOME = 2;
+const DUST = 27;
 const SYNC = 13;                          // 0 : son horloge à lui
 const [SOURCE, NIVEAU, COULEUR, MOUVEMENT, RYTHME, QUAND, DUCK] = [37, 38, 39, 40, 41, 42, 43];      // GLO > TEXTURE
 const MESURES = [1, 2, 4, 8, 16];         // RATE : mesures par respiration de la texture
@@ -48,6 +53,11 @@ export function textureDe(objet) {
     [SOURCE]: drapeaux & 15, [NIVEAU]: mot & 127, [COULEUR]: ((mot >> 7) & 127) - 64, [MOUVEMENT]: vue.getInt16(38, true),
     [RYTHME]: d[75], [QUAND]: (drapeaux >> 4) & 1, [DUCK]: (drapeaux >> 5) & 1,
   };
+}
+// Ce qui s'entend sans venir d'une piste : la texture, le bruit de DUST. '' : rien.
+export function fondDe(objet) {
+  const d = controlerProjet(objet);
+  return sonne(textureDe(objet)) ? 'Texture' : new DataView(d.buffer, d.byteOffset, d.byteLength).getInt16(8 + 2 * DUST, true) > 0 ? 'Dust' : '';
 }
 export const sonne = (t) => t[SOURCE] > 0 && t[NIVEAU] > 0;
 // Ce qu'on entend avant et après : la texture de ta boucle, celle que le FM-1 joue à l'arrêt ; si elle n'en a pas, celle de
@@ -105,15 +115,15 @@ async function copier(x, { boucle, parties, ordre, machine }) {
     const lu = lus.find((y) => y.id === o.id);
     if (lu && !(o.id === 0 ? memeTravail(lu, o) : lu.len === o.len && (!o.len || lu.crc === o.crc >>> 0))) faux.push(`objet ${o.id}`);
   }
-  if (faux.length) throw Object.assign(new ErreurSauvegarde('copie', 'La chanson n’a pas pu être préparée. Recommence.'), { cause: faux });
+  if (faux.length) throw Object.assign(new ErreurSauvegarde('copie', 'Le calcul n’a pas pu être préparé. Recommence.'), { cause: faux });
 }
 
 /* ---------------------------------------------------------------- la chanson */
 
-export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 0 } = {}) {
+export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 0, impulsions = 0 } = {}) {
   const { boucle, parties, ordre } = source;
   const resumes = parties.map(resumer);
-  const manquent = vides(ordre, resumes);
+  const manquent = impulsions ? [] : vides(ordre, resumes);
   if (manquent.length) throw new ErreurSauvegarde('vide', direVides(manquent));
   const x = await creerCoeur(wasm);
   await copier(x, source);
@@ -122,7 +132,8 @@ export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 
   const poserTexture = (t, quand) => Object.entries({ ...t, [QUAND]: quand }).forEach(([id, v]) => reglages.poser(Number(id), v));
   const bpm = tempoDe(boucle.objet);
   const la = textureDe(boucle.objet);
-  const autour = texturesAutour(source);
+  const autour = impulsions ? { avant: la, apres: la } : texturesAutour(source);
+  const jouees = (impulsions ? (impulsions * 60) / (24 * bpm) : duree(ordre, resumes, bpm)) * TAUX;
   const nAvant = Math.round(avant * TAUX);
   const toursAvant = Math.ceil(nAvant / TOUR);
   const saut = toursAvant * TOUR - nAvant;                       // la chanson part à l'échantillon près
@@ -131,21 +142,23 @@ export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 
   const respiration = sonne(autour.avant) ? ((TAUX * 240) / bpm) * MESURES[autour.avant[RYTHME]] : ELAN;
   const toursElan = Math.round((Math.ceil((nAvant + ELAN) / respiration) * respiration) / TOUR) - toursAvant;
   reglages.poser(METRONOME, 0);
-  x.modeChanson(true);
+  x.modeChanson(!impulsions);
   const prise = x.prise(graine);
+  if (impulsions) x.arreterA(Math.floor(jouees));
   for (let i = 0; i < toursElan; i++) prise.tour();
   const depart = x.photo();
 
-  function* jouer() {
+  function* jouer(piste) {
     x.revenir(depart);
+    if (piste) x.seules(piste.seules, piste.fond);
     for (let i = 0; i < toursAvant; i++) yield prise.tour();
     // KARMA met ta boucle de côté au PLAY et la reprend à la fin : c'est ici que se décide la texture d'après
-    poserTexture(apres ? autour.apres : la, apres ? 1 : la[QUAND]);
+    poserTexture(piste && !piste.fond ? { ...la, [SOURCE]: 0 } : apres ? autour.apres : la, apres ? 1 : la[QUAND]);
     x.lecture(true);
     for (;;) yield prise.tour();
   }
   const dansLeFichier = (trame) => (trame === null ? null : trame - toursElan * TOUR - saut);
-  const attendu = nAvant + duree(ordre, resumes, bpm) * TAUX + apres * TAUX;
+  const attendu = nAvant + jouees + apres * TAUX;
 
   let mesure = null;                                             // {trames, fin, fondu}
   return {
@@ -154,8 +167,8 @@ export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 
       let fort = 0;                                              // après le dernier échantillon qui s'entend
       for (const son of jouer()) {
         const fin = dansLeFichier(prise.fin());
-        if (place > nAvant + TOUR && prise.depart() === null) throw new ErreurSauvegarde('depart', 'La chanson n’a pas démarré. Recommence.');
-        if (fin === null && place > attendu * 1.05 + TAUX) throw new ErreurSauvegarde('sans-fin', 'La chanson ne s’arrête pas.');
+        if (place > nAvant + TOUR && prise.depart() === null) throw new ErreurSauvegarde('depart', 'Le calcul n’a pas démarré. Recommence.');
+        if (fin === null && place > attendu * 1.05 + TAUX) throw new ErreurSauvegarde('sans-fin', 'Le calcul ne trouve pas la fin.');
         if (fin !== null) {
           if (apres) mesure = { fin, trames: fin + Math.round(apres * TAUX), fondu: Math.min(FONDU.fin, (apres * TAUX) / 2) };
           else if (sonne(la) && la[QUAND]) mesure = { fin, trames: fin + SANS_FIN, fondu: FONDU.fin };
@@ -173,14 +186,14 @@ export async function creerRendu(wasm, source, { avant = 0, apres = 0, graine = 
       return { trames: mesure.trames, musique: mesure.fin - nAvant, avant: nAvant };
     },
 
-    * blocs(progres = () => {}) {
+    * blocs(progres = () => {}, piste = null) {
       if (!mesure) this.mesurer();
       const { trames, fin, fondu } = mesure;
       const gain = (n) => (n < nAvant && n < FONDU.debut ? Math.sin((Math.PI / 2) * (n / FONDU.debut)) ** 2 : 1)
         * (n >= trames - fondu ? Math.sin((Math.PI / 2) * ((trames - n) / fondu)) ** 2 : 1);
       let bloc = new Int16Array(2 * Math.min(TRAMES_PAR_BLOC, trames));
       let [n, k] = [-saut, 0];
-      for (const son of jouer()) {
+      for (const son of jouer(piste)) {
         for (let i = 0; i < TOUR && n < trames; i++, n++) {
           if (n < 0) continue;
           const g = gain(n);

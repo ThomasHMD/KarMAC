@@ -676,7 +676,7 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !jumeau else { return }            // en capture sur le jumeau, le FM-1 n'est jamais ouvert
         midi.relacher()
         occuper(false, nil, reussi: false)
-        enregistreur.abandonnerCalcul("Le calcul de la chanson s’est arrêté en route : rien n’est gardé. Recommence.")
+        enregistreur.abandonnerCalcul("Le calcul s’est arrêté en route : rien n’est gardé. Recommence.")
     }
 
     func actualiser() {

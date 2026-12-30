@@ -3503,7 +3503,7 @@
     },
     "wav": {
       "titre": "Enregistrer le son",
-      "quoi": "Fait un fichier WAV sur le Mac : ce que tu joues, ta chanson d’un coup sans la jouer, ou piste par piste.",
+      "quoi": "Fait un fichier WAV sur le Mac : ce que tu joues ou, sans rien jouer, ta chanson d’un coup et ta boucle piste par piste.",
       "essayer": "Ouvre {WAV} et clique {La chanson, d’un coup}. {Avant} et {Après} gardent des secondes où l’on entend la Texture.",
       "attention": "Ce n’est pas le bouton {Enregistrer} du séquenceur, qui écrit des notes dans la séquence.",
       "source": "appli : README ; composants/wav.js"

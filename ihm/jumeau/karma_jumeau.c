@@ -47,6 +47,11 @@ static uint8_t nor[0x100000];
 #include "../firmware/src/params.c"
 #include "../firmware/src/voice.c"
 #include "../firmware/src/slicer.c"
+/* Une piste seule, pour « Piste par piste » (kj_seules) : tout joue, le hasard et le DUCK sont ceux du mix, et ce que les
+ * autres pistes ajoutent au son et aux effets est repris. Un Mute, lui, changerait les notes : KARMA ne joue pas une piste
+ * coupée. compiler.sh donne à la fonction de KARMA de même nom, appelée avant et après chaque piste, un autre nom. */
+static uint8_t kj_voix = 15;                   /* bit t : on entend la piste t */
+static void stem_take(uint32_t t, uint32_t n, int apres);
 #include "../firmware/src/fx.c"
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #include "../firmware/src/usb.c"
@@ -203,12 +208,29 @@ static uint32_t t5_nested_ticks, t5_all_ticks, audio_lost;
 #undef __attribute__
 #define EXPORT __attribute__((used, visibility("default")))
 
+static void stem_take(uint32_t t, uint32_t n, int apres)
+{
+    static int32_t garde[6][CTL];
+    int32_t *bus[6] = {mix_l, mix_r, send_c, send_d, send_r, cloud_bus};
+    uint32_t b, i;
+    if ((kj_voix >> t) & 1u)
+        return;
+    for (b = 0; b < 6u; b++)
+        for (i = 0; i < n; i++)
+            if (apres)
+                bus[b][i] = garde[b][i];
+            else
+                garde[b][i] = bus[b][i];
+}
+
 /* La prise : le son que l'USB donne à l'ordinateur (audio.c audio_block, usb.c uac_tap), 16 bits, stéréo, 44 100 Hz.
  * usb_full_now fait remplir usb_out par mix_block (USB AUDIO = FULL : le bouton MASTER n'y change rien). */
 #define KJ_PCM (22u * CTL)
 static uint8_t kj_prend, kj_jouait;
 static int16_t kj_pcm[KJ_PCM * 2u];
 static uint32_t kj_total, kj_depart, kj_fin;    /* trames depuis kj_prise ; où la lecture a commencé, où elle a fini */
+static uint32_t kj_arret;                       /* STOP après tant de trames de lecture (0 : jamais) */
+static uint8_t kj_sans_fond;                    /* sans le bruit de DUST */
 static int16_t kj_s16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }   /* usb.c uac_s16 */
 static void kj_garder(uint32_t q)
 {
@@ -221,6 +243,8 @@ static void kj_garder(uint32_t q)
     for (i = 0; i < 2u * CTL; i++)
         kj_pcm[2u * CTL * q + i] = kj_s16(usb_out[i]);
     kj_total += CTL;
+    if (kj_arret && song.playing && kj_total - kj_depart + CTL > kj_arret)
+        transport_req = 2;                      /* le bloc suivant commence par là : rien du tour d'après ne sonne */
 }
 
 static void kj_loop(uint32_t audio)          /* un tour de la boucle principale (main.c), 16 ms */
@@ -230,6 +254,9 @@ static void kj_loop(uint32_t audio)          /* un tour de la boucle principale 
     if (audio)
         for (q = 0; q < 22u; q++) {
             usb_full_now = kj_prend;
+            fx_stems = (uint8_t)(kj_voix != 15u);
+            if (kj_sans_fond)
+                dust.bed = 0;
             mix_block(o, CTL);
             if (kj_prend)
                 kj_garder(q);
@@ -376,6 +403,9 @@ EXPORT void kj_prise(uint32_t oui, uint32_t graine)
     kj_jouait = (uint8_t)song.playing;
     kj_total = 0;
     kj_depart = kj_fin = 0xFFFFFFFFu;
+    kj_arret = 0;
+    kj_voix = 15;
+    kj_sans_fond = 0;
     tx.ph = 0;
     if (graine)
         rng_state = graine;
@@ -383,6 +413,9 @@ EXPORT void kj_prise(uint32_t oui, uint32_t graine)
 EXPORT int16_t *kj_pcm_ptr(void) { return kj_pcm; }
 EXPORT uint32_t kj_prise_depart(void) { return kj_depart; }
 EXPORT uint32_t kj_prise_fin(void) { return kj_fin; }
+EXPORT void kj_arreter_a(uint32_t trames) { kj_arret = trames; }
+/* pistes : un bit par piste qu'on entend, avec ses effets ; fond : le bruit de DUST avec */
+EXPORT void kj_seules(uint32_t pistes, uint32_t fond) { kj_voix = pistes & 15u; kj_sans_fond = !fond; }
 EXPORT void kj_chanson(uint32_t oui) { arrangement_enabled = oui != 0u; }   /* PLAY joue la chanson (SONG MODE) */
 EXPORT uint32_t kj_playing(void) { return song.playing; }
 EXPORT uint32_t kj_transport_req(void) { return transport_req; }

@@ -26,11 +26,14 @@ for f in $(cd "$SRC" && find firmware/mi -name '*.cc' | sort); do
         -fno-rtti -I"$SRC/firmware/mi" -c "$SRC/$f" -o "$o"
     objs="$objs plx/$(basename "$o")"
 done
-# Une seule retouche, sur une copie : KARMA 3.1.6 et 3.2 effacent la mémoire de PLAITS en passant par FOLD, et plantent au
+# Une seule retouche du code, sur une copie : KARMA 3.1.6 et 3.2 effacent la mémoire de PLAITS en passant par FOLD, et plantent au
 # retour sur le modèle d'avant. Le simulateur, lui, ne doit pas tomber. Sans effet si KARMA l'a corrigé.
 rm -rf "$W/source" && mkdir -p "$W/source" && cp -R "$SRC/firmware" "$SRC/tests" "$W/source/"
 sed -i '' 's/^    if (sl)$/    if (sl \&\& model != PRM_FOLD)/' "$W/source/firmware/src/eng_prism.c"
 grep -q 'sl && model != PRM_FOLD)$' "$W/source/firmware/src/eng_prism.c" || echo "FOLD : retouche non posée, à relire" >&2
+# Et un nom changé : stem_take (fx.c), que KARMA appelle avant et après chaque piste, vient de karma_jumeau.c.
+sed -i '' 's/void stem_take(uint32_t k, uint32_t n, int post)$/void stem_take_karma(uint32_t k, uint32_t n, int post)/' "$W/source/firmware/src/fx.c"
+grep -q 'void stem_take_karma(' "$W/source/firmware/src/fx.c" || { echo "stem_take : introuvable dans fx.c, à relire" >&2; exit 1; }
 # karma_jumeau.c inclut "../firmware/src/..." : compilé depuis un sous-dossier des sources (-I)
 cd "$W"   # objets en chemins relatifs : le dossier de travail peut contenir des espaces
 zig cc -target wasm32-wasi -mexec-model=reactor -O2 -w -std=gnu99 -ffp-contract=off -fno-builtin \

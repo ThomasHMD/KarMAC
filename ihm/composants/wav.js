@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// « Enregistrer le son » en WAV : le bouton de la barre, son menu, et le « piste par piste » que la page mène (Mute,
-// lecture, attente) pendant que l'appli écoute le FM-1 (Enregistreur.swift). « La chanson, d'un coup » n'écoute rien : le Mac
-// la calcule (jumeau/rendu.js) et l'appli écrit le fichier. Rien à voir avec l'enregistrement des notes du séquenceur.
+// « Enregistrer le son » en WAV : le bouton de la barre et son menu. « La chanson, d'un coup » et « Piste par piste »
+// n'écoutent rien : le Mac les calcule (jumeau/rendu.js) et l'appli écrit les fichiers (Enregistreur.swift). Quand le Mac ne
+// peut pas calculer la boucle (raisonDeJouer), la page mène le « piste par piste » (Mute, lecture, attente) pendant que
+// l'appli écoute le FM-1. Rien à voir avec l'enregistrement des notes du séquenceur.
 import { refaireSiChange, poserTexte } from '../texte.js';
 import { CMD } from '../karma.js';
 import { duree as dureeChanson, relireTout, resumer, vides } from '../chanson.js';
 import { copieExacte, wasmDe } from '../jumeau/jumeau.js';
-import { TAUX, direVides, lireSource, sonne, texturesAutour, textureDe } from '../jumeau/rendu.js';
+import { TAUX, direVides, fondDe, lireSource, sonne, texturesAutour, textureDe } from '../jumeau/rendu.js';
 import { grille } from './sequenceur-temps.js';
 import { borne, feuille, h, menage, pret } from './jeu-commun.js';
 import { info, lier } from './bulle.js';
@@ -19,18 +20,21 @@ const G_GEN_BATTERIE = 91;
 const G_CHAOS = 94;
 const G_SWING = 1;
 const G_SYNC = 13;                      // 1 = USB
+const G_DUST = 27;
 const QUEUE = 3;                        // secondes comptées par passe pour la traîne et les réglages
 const STEMS = 'HOME tenu, AUDIO, USB AUDIO';
 const SECONDES = [0, 5, 10, 15];        // à garder avant et après la chanson
 const UNE_HEURE = 3600;
 const BLANCS = 'fm1.wav-blancs';        // le dernier choix, {avant, apres}
 const CHANSON = 'fm1.chanson';          // la chanson en cours, {nom, titre} (morceaux.js)
+const VIDE = 'La séquence est vide : pose des notes, ou retire les Mute.';
 const TEXTURES = { 1: 'le vinyle', 2: 'la bande', 3: 'la pluie', 4: 'le vent', 5: 'la radio', 6: 'la pièce', 7: 'USR1', 8: 'USR2', 9: 'USR3', 10: 'USR4' };
 const [G_TEMPO, G_TEXTURE, G_TEXTURE_NIVEAU] = [0, 37, 38];
 const SANS_USR = 'Tes sons USR1 à USR4 n’y sont pas : le Mac ne les a pas.';
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 export const temps = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const nomMoteur = (m) => (m ? m[0] + m.slice(1).toLowerCase() : 'Synthé');
+const nomDePiste = (t, moteur) => `${t + 1} ${t === 3 ? 'Batterie' : nomMoteur(moteur)}`;
 const lireMemoire = (cle) => { try { return JSON.parse(globalThis.localStorage?.getItem(cle)); } catch { return null; } };
 const garder = (cle, v) => { try { if (v) globalThis.localStorage?.setItem(cle, JSON.stringify(v)); else globalThis.localStorage?.removeItem(cle); } catch { /* sans mémoire : tant pis */ } };
 const memoire = { lire: () => lireMemoire(MUTES), ecrire: (v) => garder(MUTES, v) };
@@ -136,13 +140,21 @@ export function monter(racine, ctx) {
 
   const refusCommun = () => (ctx.enregistrement ? 'Le séquenceur enregistre des notes. Arrête-le d’abord.'
     : ctx.morceaux?.enCours || etat.temoin ? 'Une écriture dans le FM-1 n’est pas finie.' : '');
+  // Le Mac calcule la boucle, sauf ce qu'il n'a pas : là, le FM-1 la joue. '' : il a tout.
+  const nomDuKit = (v) => { const kits = karma.desc(3, karma.etat.machine.pE0); return kits?.noms?.[v - kits.min] ?? ''; };
+  function raisonDeJouer() {
+    const { version, pE0 } = karma.etat.machine;
+    if (!copieExacte(version)) return `Le Mac ne sait pas encore calculer ${version.replace(/^FELUCCA /, '')}`;
+    const usr = pistesAJouer().some((t) => (t === 3 ? nomDuKit(piste(t).params[pE0]).startsWith('USR') : piste(t).nomMoteur === 'SAMPLE'));
+    return usr || (karma.etat.globaux[G_TEXTURE] >= 7 && karma.etat.globaux[G_TEXTURE_NIVEAU] > 0) ? 'Le Mac n’a pas tes sons USR1 à USR4' : '';
+  }
+  const TROP_LONG = 'La séquence est trop longue : une heure au plus. Choisis moins de boucles.';
   function refusSerie() {
+    if (!etat.connecte || !karma.etat.pret) return 'Branche le FM-1.';
+    const refus = refusCommun() || (karma.etat.pistes.some((p) => p.solo) ? 'Un solo est actif sur le FM-1 : coupe-le d’abord.' : !pistesAJouer().length ? VIDE : '');
+    if (refus || !raisonDeJouer()) return refus || (etat.wav.mode ? 'Un enregistrement est en cours.' : secondes(boucles * tour(pistesAJouer())) > UNE_HEURE ? TROP_LONG : '');
     if (etat.wav.stems) return `Le FM-1 est réglé sur STEMS : « Ce que je joue » sépare déjà les pistes. Pour revenir : ${STEMS}.`;
-    if (refusCommun()) return refusCommun();
-    if (karma.etat.pistes.some((p) => p.solo)) return 'Un solo est actif sur le FM-1 : coupe-le d’abord.';
-    if (!etat.tempo.possible) return 'Branche le FM-1.';
-    if (!pistesAJouer().length) return 'La séquence est vide : pose des notes, ou retire les Mute.';
-    return '';
+    return etat.tempo.possible && etat.wav.possible ? '' : 'Branche le FM-1.';
   }
 
   /* ---- ce que je joue ---- */
@@ -154,7 +166,7 @@ export function monter(racine, ctx) {
     } catch (e) { dire(e.message, 'erreur'); }
   }
 
-  /* ---- piste par piste ---- */
+  /* ---- piste par piste, jouée par le FM-1 ---- */
   function annoncer({ nom, duree: s, avis }) {
     dire(`Enregistré : ${nom} (${temps(s)}).${avis ? ` ${avis}` : ''}`, 'ok', { libelle: 'Montrer', faire: () => montrer(nom) });
     if (menu.matches(':popover-open')) relireListe();
@@ -217,11 +229,14 @@ export function monter(racine, ctx) {
   }
 
   ctx.pisteParPiste = () => pisteParPiste();          // la télécommande
-  async function pisteParPiste() {
-    if (serie || refusSerie()) return;
+  function pisteParPiste() {
+    if (serie || refusSerie()) return undefined;
     fermer();
+    return raisonDeJouer() ? pistesJouees() : pistesCalculees();
+  }
+  async function pistesJouees() {
     const pistes = pistesAJouer();
-    const passes = [...pistes.map((t) => ({ t, nom: `${t + 1} ${t === 3 ? 'Batterie' : nomMoteur(piste(t).nomMoteur)}` })), { t: null, nom: 'Mix' }];
+    const passes = [...pistes.map((t) => ({ t, nom: nomDePiste(t, piste(t).nomMoteur) })), { t: null, nom: 'Mix' }];
     const impulsions = boucles * tour(pistes);
     const avant = muets();
     const synchroAvant = etat.tempo.synchro;
@@ -295,7 +310,7 @@ export function monter(racine, ctx) {
     if (memoire.lire()) dire('Les Mute seront remis dès que le FM-1 sera rebranché.', 'info');
   }
 
-  /* ---- la chanson, d'un coup ---- */
+  /* ---- ce que le Mac calcule ---- */
   const macBat = () => (etat.tempo.synchro ? etat.tempo.bpm : null);
   function refusChanson() {
     if (!etat.connecte || !karma.etat.pret) return 'Branche le FM-1.';
@@ -309,13 +324,9 @@ export function monter(racine, ctx) {
   }
 
   // Les sons enregistrés dans le FM-1 (USR1 à USR4) ne sont pas lus : une chanson qui s'en sert les aurait en moins.
+  const sonUsr = (p, t) => (t === 3 ? nomDuKit(p.kit).startsWith('USR') : karma.etat.machine.moteurs[p.moteur] === 'SAMPLE');
   function sansUsr({ parties, ordre, resumes }, autour) {
-    const kits = karma.desc(3, karma.etat.machine.pE0);
-    const kit = (v) => kits?.noms?.[v - kits.min] ?? '';
-    return ordre.blocs.some(({ partie }) => {
-      const r = resumes[partie - 1];
-      return r?.pistes.some((p, t) => !p.muet && (t === 3 ? kit(p.kit).startsWith('USR') : karma.etat.machine.moteurs[p.moteur] === 'SAMPLE')) || textureDe(parties[partie - 1])[G_TEXTURE] >= 7;
-    }) || (blancs.avant && autour.avant[G_TEXTURE] >= 7) || (blancs.apres && autour.apres[G_TEXTURE] >= 7);
+    return ordre.blocs.some(({ partie }) => resumes[partie - 1]?.pistes.some((p, t) => !p.muet && sonUsr(p, t)) || textureDe(parties[partie - 1])[G_TEXTURE] >= 7) || (blancs.avant && autour.avant[G_TEXTURE] >= 7) || (blancs.apres && autour.apres[G_TEXTURE] >= 7);
   }
 
   // Ce qu'on entend dans les secondes d'avant et d'après, et pendant la chanson si ce n'est pas la même chose.
@@ -352,7 +363,7 @@ export function monter(racine, ctx) {
   }
 
   // Le calcul se fait hors du fil de la page ; chaque bloc attend que l'appli ait pris le précédent.
-  function calculer(source, wasm, { nom, moi, attente }) {
+  function calculer(source, wasm, { nom, options, passes, voies }, { moi, attente }) {
     const { promise, resolve, reject } = Promise.withResolvers();
     const worker = new Worker(new URL('../jumeau/rendu-worker.js', import.meta.url), { type: 'module' });
     moi.couper = () => reject(new Error('annulé'));
@@ -365,23 +376,21 @@ export function monter(racine, ctx) {
         if (data.fini) { resolve(); return; }
         if (data.trames) {
           moi.ouvert = true;
-          await appeler('wav.calcul.debut', { nom, taux: TAUX, canaux: 2, trames: data.trames });
-          attente.dire('Écriture du fichier…');
+          await appeler('wav.calcul.debut', { nom, taux: TAUX, canaux: 2, trames: data.trames, ...(voies && { voies }) });
+          attente.dire(voies ? 'Écriture des fichiers…' : 'Écriture du fichier…');
         } else await appeler('wav.calcul.bloc', { octets: data.octets });
         worker.postMessage({ suite: true });
       } catch (e) { reject(e); }
     });
-    worker.postMessage({ wasm, source, options: { ...blancs, graine: Math.floor(Math.random() * 0xFFFFFFFF) + 1 } });
+    worker.postMessage({ wasm, source, passes, options: { ...options, graine: Math.floor(Math.random() * 0xFFFFFFFF) + 1 } });
     return promise.finally(() => worker.terminate());
   }
 
-  ctx.chansonDUnCoup = () => chansonDUnCoup();        // la télécommande
-  async function chansonDUnCoup() {
-    if (serie || refusChanson()) return;
-    fermer();
+  // Lit le FM-1 à l'arrêt, calcule, fait écrire. `preparer(source)` -> ce que veut `calculer`, et `manque` : sans les sons USR.
+  async function faireCalculer(texte, preparer) {
     const moi = (serie = { annule: false, ouvert: false, couper: null });
     ctx.wavEnSerie = true;                           // la copie en direct attend la fin de la lecture
-    const attente = ouvrirAttente({ texte: 'Le Mac calcule la chanson. Le FM-1 ne joue pas.', max: 1, moi, couper: () => moi.couper?.() });
+    const attente = ouvrirAttente({ texte, max: 1, moi, couper: () => moi.couper?.() });
     let echec = '';
     let resultat = null;
     let manque = false;
@@ -389,15 +398,13 @@ export function monter(racine, ctx) {
     try {
       if (!await ctx.lecture.arreter()) throw new Error('Le FM-1 joue encore : arrête-le, puis recommence.');
       stop();
-      attente.dire('Je lis la chanson dans le FM-1…');
+      attente.dire('Je lis le FM-1…');
       const [source, wasm] = await Promise.all([lireSource(karma, { bpm: macBat() }), wasmDe(karma.etat.machine.version)]);
       stop();
-      const resumes = source.parties.map(resumer);
-      const manquent = vides(source.ordre, resumes);
-      if (manquent.length) throw new Error(direVides(manquent));
-      manque = sansUsr({ ...source, resumes }, texturesAutour(source));
-      attente.dire('Calcul de la chanson…');
-      await calculer(source, wasm, { nom: lireMemoire(CHANSON)?.titre || 'Chanson', moi, attente });
+      const travail = preparer(source);
+      manque = travail.manque;
+      attente.dire('Calcul…');
+      await calculer(source, wasm, travail, { moi, attente });
       stop();
       attente.trop();
       resultat = await appeler('wav.calcul.fin');
@@ -411,6 +418,38 @@ export function monter(racine, ctx) {
     if (resultat) annoncer({ ...resultat, avis: [resultat.avis, manque && SANS_USR].filter(Boolean).join(' ') });
     else if (echec) dire(echec, 'erreur');
     else dire('Annulé. Aucun fichier n’est gardé.');
+  }
+
+  ctx.chansonDUnCoup = () => chansonDUnCoup();        // la télécommande
+  function chansonDUnCoup() {
+    if (serie || refusChanson()) return undefined;
+    fermer();
+    return faireCalculer('Le Mac calcule la chanson. Le FM-1 ne joue pas.', (source) => {
+      const resumes = source.parties.map(resumer);
+      const manquent = vides(source.ordre, resumes);
+      if (manquent.length) throw new Error(direVides(manquent));
+      return { nom: lireMemoire(CHANSON)?.titre || 'Chanson', options: { ...blancs }, manque: sansUsr({ ...source, resumes }, texturesAutour(source)) };
+    });
+  }
+
+  // Ce qui joue se lit dans la boucle relue à l'arrêt : en SONG, l'écran peut montrer encore celle qui jouait.
+  function pistesCalculees() {
+    return faireCalculer('Le Mac calcule chaque piste. Le FM-1 ne joue pas.', ({ boucle: { objet, globaux } }) => {
+      const quatre = resumer(objet).pistes;
+      const joue = ({ muet, pas }, t) => !muet && ((t === 3 ? globaux.communs[G_GEN_BATTERIE] : globaux.pistes[t][G_GEN]) > 0 || pas.some((x) => x && (t === 3 || !x.liaison)));
+      const pistes = [0, 1, 2, 3].filter((t) => joue(quatre[t], t));
+      if (!pistes.length) throw new Error(VIDE);
+      const texture = textureDe(objet);
+      if (pistes.some((t) => sonUsr(quatre[t], t)) || (sonne(texture) && texture[G_TEXTURE] >= 7)) throw new Error('Ta boucle se sert de tes sons USR1 à USR4, que le Mac n’a pas. Recommence : le FM-1 la jouera.');
+      const fond = fondDe(objet);
+      const titre = lireMemoire(CHANSON)?.titre;
+      return {
+        nom: titre ? `${titre.slice(0, 30).trim()} - pistes` : '',                 // sans titre, l'appli met la date
+        options: { impulsions: boucles * Math.max(...pistes.map((t) => quatre[t].impulsions)) },
+        voies: [...pistes.map((t) => nomDePiste(t, karma.etat.machine.moteurs[quatre[t].moteur])), ...(fond ? [fond] : []), 'Mix'],
+        passes: [...pistes.map((t) => ({ seules: [t] })), ...(fond ? [{ seules: [], fond: true }] : []), null],
+      };
+    });
   }
 
   /* ---- affichage ---- */
@@ -428,16 +467,24 @@ export function monter(racine, ctx) {
     pourquoi.textContent = absent ? 'Branche le FM-1.' : etat.relais.micro === 'refuse' ? 'Micro refusé : autorise KarMAC - FM1 dans Réglages Système > Confidentialité > Micro.' : '';
     griser(direct, absent ? pourquoi.textContent : '');
     poserTexte(ditDirect, `Tout ce que tu joues, jusqu’à ce que tu arrêtes. ${wav.stems ? 'Un fichier par piste, plus le mix.' : `Un seul fichier. Pour un fichier par piste en jouant\u00A0: ${STEMS} sur STEMS.`}`);
-    const refus = absent || !karma.etat.pret ? 'Branche le FM-1.' : refusSerie();
+    const refus = refusSerie();
     griser(parPiste, refus);
-    poserTexte(ditSerie, refus || `L’appli joue la séquence une fois par piste et fait un fichier pour chacune, plus le mix.${pistesAJouer().some(change) ? ' Un générateur tourne : chaque passage sera un peu différent.' : ''}`);
-    ditSerie.classList.toggle('wav-alerte', Boolean(refus) && !absent);
-    choixBoucles.disabled = Boolean(refus);
+    poserTexte(ditSerie, refus || direPistes());
+    ditSerie.classList.toggle('wav-alerte', Boolean(refus) && refus !== 'Branche le FM-1.');
+    choixBoucles.disabled = Boolean(refus) && refus !== TROP_LONG;
     const pistes = refus ? [] : pistesAJouer();
+    const unTour = refus ? 0 : secondes(boucles * tour(pistes));
     dessinerChanson();
     poserTexte(cheminDossier, wav.dossier ?? '');
     ligneDossier.hidden = !wav.dossier;
-    poserTexte(duree, refus ? '' : `${temps((pistes.length + 1) * (secondes(boucles * tour(pistes)) + QUEUE))} environ`);
+    poserTexte(duree, refus ? '' : raisonDeJouer() ? `${temps((pistes.length + 1) * (unTour + QUEUE))} environ` : `${temps(unTour)} ou plus`);
+  }
+  function direPistes() {
+    const raison = raisonDeJouer();
+    if (raison) return `${raison} : le FM-1 joue la séquence une fois par piste, un fichier pour chacune, puis le mix.${pistesAJouer().some(change) ? ' Un générateur tourne : chaque passage sera un peu différent.' : ''}`;
+    const g = karma.etat.globaux;
+    const fond = g[G_TEXTURE] && g[G_TEXTURE_NIVEAU] ? TEXTURES[g[G_TEXTURE]] : g[G_DUST] ? 'le bruit de Dust' : '';
+    return `Le Mac calcule un fichier par piste${fond ? `, un pour ${fond}` : ''}, et le mix. Le FM-1 ne joue pas.`;
   }
   function dessinerChanson() {
     const refus = refusChanson();

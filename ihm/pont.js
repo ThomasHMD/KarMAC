@@ -49,13 +49,14 @@
 //       wav.serie.debut, puis par passe wav.passe.debut {impulsions} (résout quand l'écoute est ouverte et calme), tempo.lecture,
 //       wav.passe.jouer {nom} (la lecture s'arrête après les impulsions ; résout une fois la traîne prise) ;
 //       wav.serie.fin {avis?} -> {nom, duree, avis?} | wav.annuler
-//       wav.calcul.debut {nom, taux: 44100, canaux: 2, trames}      « La chanson, d'un coup » : le son vient de la page
-//             (jumeau/rendu.js), ni FM-1 ni micro. `nom` : sans date ni extension ; `trames` : la longueur exacte, une heure
-//             au plus (un autre total est refusé à la fin).
+//       wav.calcul.debut {nom, taux: 44100, canaux: 2, trames, voies?: [noms]}      « La chanson, d'un coup », « Piste par
+//             piste » : le son vient de la page (jumeau/rendu.js), ni FM-1 ni micro. `nom` : sans date ni extension ; `trames` :
+//             la longueur exacte, une heure au plus (un autre total est refusé à la fin). `voies` : un dossier, un fichier de
+//             `trames` par nom, envoyés l'un après l'autre, sans bloc à cheval ; sans `nom`, le dossier porte la date.
 //       wav.calcul.bloc {octets}                 dans l'ordre : base64 d'entiers 16 bits petit-boutistes, gauche et droite en
 //                                                alternance. Résout une fois écrit : attendre avant d'envoyer le suivant.
 //                                                Un bloc refusé, ou 60 s sans bloc, abandonne tout ; l'appel suivant dit pourquoi.
-//       wav.calcul.fin {} -> {nom, duree, gain (dB), fichiers:[nom], chemin, avis?}  (rien dans etat.wav.fini)
+//       wav.calcul.fin {} -> {nom, duree, gain (dB), fichiers:[noms], chemin, avis?}  (rien dans etat.wav.fini)
 //       wav.annuler                              rien n'est gardé ; sans effet une fois `wav.calcul.fin` appelé
 //       wav.prises -> [{nom, duree, dossier}] | wav.montrer {nom ('' : le dossier)}
 //       wav.dossier.choisir {} -> {dossier} (lisible, avec « ~ ») ou {annule: true} : où vont les enregistrements (retenu)

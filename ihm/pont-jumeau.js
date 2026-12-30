@@ -278,13 +278,13 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       return { nom, duree, ...(avis && { avis }) };
     },
     'wav.annuler': () => { lacherWav('Enregistrement annulé.'); etat.wav.mode = null; },
-    'wav.calcul.debut': ({ nom, taux, canaux, trames }) => {
+    'wav.calcul.debut': ({ nom, taux, canaux, trames, voies = [] }) => {
       if (essaiWav.refus) throw new Error(essaiWav.refus);
       if (etat.wav.mode) throw new Error('Un enregistrement est déjà en cours.');
-      if (trames > taux * 3600) throw new Error('Chanson trop longue : une heure au plus.');
+      if (trames > taux * 3600) throw new Error('Trop long : une heure par fichier au plus.');
       etat.wav.mode = 'calcul';
       etat.wav.secondes = 0;
-      essaiWav.calcul = { nom, taux, canaux, trames, recues: 0, tete: 0, crete: 0, bloc: 0, fini: false };
+      essaiWav.calcul = { nom: nom || nomPrise(), taux, canaux, trames: trames * Math.max(1, voies.length), voies, recues: 0, tete: 0, crete: 0, bloc: 0, fini: false };
     },
     'wav.calcul.bloc': async ({ octets }) => {
       const c = essaiWav.calcul;
@@ -308,12 +308,13 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       if (etat.wav.mode !== 'calcul') throw new Error('Enregistrement annulé.');
       etat.wav.mode = null;
       if (c.recues !== c.trames) throw new Error(`Son calculé incomplet : ${c.recues} trames reçues sur ${c.trames}.`);
-      let nom = `${c.nom}.wav`;
-      for (let n = 2; prisesWav.some((p) => p.nom === nom); n++) nom = `${c.nom} (${n}).wav`;
-      const duree = c.trames / c.taux;
-      finirWav(nom, duree, false);
+      const suite = c.voies.length ? '' : '.wav';
+      let nom = `${c.nom}${suite}`;
+      for (let n = 2; prisesWav.some((p) => p.nom === nom); n++) nom = `${c.nom} (${n})${suite}`;
+      const duree = c.trames / c.taux / Math.max(1, c.voies.length);
+      finirWav(nom, duree, c.voies.length > 0);
       c.fini = true;
-      return { nom, duree, gain: 4.2, fichiers: [nom], chemin: `${etat.wav.dossier}/${nom}`, ...(essaiWav.avisCalcul && { avis: essaiWav.avisCalcul }) };
+      return { nom, duree, gain: 4.2, fichiers: c.voies.length ? c.voies.map((v) => `${v}.wav`) : [nom], chemin: `${etat.wav.dossier}/${nom}`, ...(essaiWav.avisCalcul && { avis: essaiWav.avisCalcul }) };
     },
     'wav.dossier.choisir': () => {
       if (etat.wav.mode) throw new Error('Un enregistrement est en cours : attends la fin, puis recommence.');

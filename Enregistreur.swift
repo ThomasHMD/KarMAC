@@ -196,11 +196,12 @@ final class Enregistreur {
 
     // MARK: Un son calculé par la page (ni FM-1 ni micro)
 
-    func calculer(_ nom: String, taux: Int, canaux: Int, trames: Int) throws {
+    /// `voies` : un fichier pour chacune, dans un dossier ; aucune : un seul fichier.
+    func calculer(_ nom: String, taux: Int, canaux: Int, trames: Int, voies: [String] = []) throws {
         guard !occupe else { throw PanneWav(message: "Un enregistrement est déjà en cours.") }
-        try Calcul.verifier(taux: taux, canaux: canaux, trames: trames)
-        try neuf(dossier: false, octets: Calcul.place(trames: trames, canaux: canaux))
-        do { calcul = try Calcul(temp!, nom: nom, taux: taux, canaux: canaux, trames: trames) } catch { jeter(); throw error }
+        try Calcul.verifier(taux: taux, canaux: canaux, trames: trames, voies: voies)
+        try neuf(dossier: !voies.isEmpty, octets: Calcul.place(trames: trames, canaux: canaux, voies: voies.count))
+        do { calcul = try Calcul(temp!, nom: nom, taux: taux, canaux: canaux, trames: trames, voies: voies) } catch { jeter(); throw error }
         mode = .calcul; blocsEnFile = 0; dernierBloc = ProcessInfo.processInfo.systemUptime
         changement()
     }
@@ -223,7 +224,7 @@ final class Enregistreur {
     func finirCalcul(_ rendu: @escaping ([String: Any]) -> Void) throws {
         guard mode == .calcul, let c = calcul, let temp else { throw PanneWav(message: coupure ?? "Enregistrement annulé.") }
         calcul = nil; self.temp = nil; prise = nil; mode = nil
-        fabriquer(temp, muet: "La chanson calculée est muette : rien n’est gardé.", avant: c.finir, rendu)
+        fabriquer(temp, muet: "Rien ne s’entend : aucun fichier n’est gardé.", avant: c.finir, rendu)
     }
     /// Le calcul s'arrête là, rien n'est gardé ; l'appel suivant de la page reçoit `cause`.
     func abandonnerCalcul(_ cause: String) {
@@ -302,7 +303,7 @@ final class Enregistreur {
     /// Quatre fois par seconde au moins : fin du FM-1, disque, limite d'une heure, page qui ne calcule plus.
     func surveiller() {
         if mode == .calcul, blocsEnFile == 0, ProcessInfo.processInfo.systemUptime - dernierBloc > Calcul.patience {      // veille non comptée
-            abandonnerCalcul("Le calcul de la chanson s’est arrêté en route : rien n’est gardé. Recommence.")
+            abandonnerCalcul("Le calcul s’est arrêté en route : rien n’est gardé. Recommence.")
         }
         guard let c = capture else { return }
         if c.brut.trames != dernieresTrames { dernieresTrames = c.brut.trames; avance = Date() }
@@ -467,7 +468,7 @@ extension Appli {
         case "wav.calcul.debut":
             guard let titre = a["nom"] as? String, let taux = a["taux"] as? Int, let canaux = a["canaux"] as? Int, let trames = a["trames"] as? Int
             else { throw Panne(message: "wav.calcul : nom, taux, canaux ou trames manquants") }
-            try enregistreur.calculer(titre, taux: taux, canaux: canaux, trames: trames); oui()
+            try enregistreur.calculer(titre, taux: taux, canaux: canaux, trames: trames, voies: a["voies"] as? [String] ?? []); oui()
         case "wav.calcul.bloc":
             guard let octets = a["octets"] as? String else { throw Panne(message: "wav.calcul : octets manquants") }
             try enregistreur.bloc(octets) { panne in if let panne { fin(nil, panne) } else { fin([:], nil) } }

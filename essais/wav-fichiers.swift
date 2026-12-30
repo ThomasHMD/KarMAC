@@ -274,6 +274,37 @@ import Foundation
         dit("calcul : jamais d'écrasement", try k3!.nom == "Pluie (2).wav" && k3!.fichiers == ["Pluie (2).wav"] && lire(k1!.url).trames == 154_350)
         dit("calcul : le nom de la chanson, nettoyé", try calculer(l8, "Nuit/jour : 2\n", trames: 2000, bip)!.nom == "Nuit-jour - 2-.wav" && calculer(l8, " ", trames: 2000, bip)!.nom == "Chanson.wav" && calculer(l8, "..x", trames: 2000, bip)!.nom == "Chanson (2).wav")
         dit("calcul : un nom tout en émojis tient", (try? calculer(l8, String(repeating: "👩‍👩‍👧‍👦", count: 40), trames: 2000, bip)) != nil)
+        // piste par piste : un dossier, les fichiers reçus l'un après l'autre, à la même longueur et au même gain
+        func plusieurs(_ nom: String, _ voies: [String], trames: Int, parBloc: Int, _ x: (Int, Int, Int) -> Int16) throws -> Fabriquee? {
+            let t = try Wav.preparer(l8.travail)
+            let c = try Calcul(t, nom: nom, taux: 44_100, canaux: 2, trames: trames, voies: voies)
+            for k in voies.indices { for de in stride(from: 0, to: trames, by: parBloc) { try c.ajouter(enBase64(de, min(trames, de + parBloc)) { x(k, $0, $1) }) } }
+            try c.finir()
+            return try Wav.fabriquer(t, dans: l8)
+        }
+        let noms4 = ["1 Juno", "2 Elements", "Texture", "Mix"]
+        let forces: [Int16] = [2000, 1000, 0, 4000], departs = [0, 9_600, 0, 19_200]
+        func carre(_ t: Int, _ c: Int, _ force: Int16) -> Int16 { (t % 96 < 48 ? force : -force) * (c == 0 ? 1 : 2) }
+        let pp1 = try plusieurs("Nuit - pistes", noms4, trames: 30_000, parBloc: 7_000) { k, t, c in t < departs[k] ? 0 : carre(t, c, forces[k]) }
+        let ff1 = try pp1!.fichiers.map { try lire(pp1!.url.appendingPathComponent($0)) }
+        dit("pistes : un dossier au nom de la chanson, sans le fichier muet", pp1!.nom == "Nuit - pistes" && pp1!.fichiers == ["1 Juno.wav", "2 Elements.wav", "Mix.wav"], "\(pp1!.nom) \(pp1!.fichiers)")
+        dit("pistes : même longueur, début compris", ff1.map(\.trames) == [30_000, 30_000, 30_000] && ff1.map(\.canaux) == [2, 2, 2] && ff1.map(\.premier) == [0, 9_600, 19_200], "\(ff1.map(\.trames)) \(ff1.map(\.premier))")
+        dit("pistes : même gain pour toutes, réglé sur la plus forte", abs(ff1[0].s(20_000, 0) / ff1[1].s(20_000, 0) - 2) < 0.001, "\(ff1[0].s(20_000, 0)) \(ff1[1].s(20_000, 0))")
+        let pp2 = try plusieurs("Nuit - pistes", noms4, trames: 5000, parBloc: 5000) { _, t, c in bip(t, c) }
+        dit("pistes : jamais d'écrasement", pp2!.nom == "Nuit - pistes (2)" && visibles(pp1!.url).count == 3, pp2!.nom)
+        dit("pistes : sans titre, la date", try plusieurs("", noms4, trames: 5000, parBloc: 5000) { _, t, c in bip(t, c) }!.nom.hasPrefix(String(Wav.base().prefix(10))))
+        dit("pistes : deux fois le même nom, refusé", message { try Calcul.verifier(taux: 44_100, canaux: 2, trames: 9, voies: ["Mix", "mix"]) } == "Son calculé refusé : deux fichiers du même nom.")
+        for (quoi, combien, dernier, attendu) in [("un bloc à cheval", 1, 700, "Son calculé refusé : plus long qu’annoncé (1000 trames)."), ("un fichier en moins", 1, 0, "Son calculé incomplet : 1000 trames reçues sur 2000."), ("un fichier de trop", 2, 5, "Son calculé refusé : plus long qu’annoncé (1000 trames).")] {
+            let t = try Wav.preparer(l8.travail)
+            defer { try? fm.removeItem(at: t) }
+            let c = try Calcul(t, nom: "Faux", taux: 44_100, canaux: 2, trames: 1000, voies: ["a", "b"])
+            let m = message {
+                for _ in 0..<combien { try c.ajouter(enBase64(0, 1000, bip)) }
+                if quoi == "un bloc à cheval" { try c.ajouter(enBase64(0, dernier, bip)); try c.ajouter(enBase64(0, dernier, bip)) } else if dernier > 0 { try c.ajouter(enBase64(0, dernier, bip)) }
+                try c.finir()
+            }
+            dit("pistes : \(quoi)", m == attendu, m)
+        }
         let avant = visibles(d8)
         dit("calcul muet : aucun fichier", try calculer(l8, "Muet", trames: 20_000) { _, _ in 0 } == nil)
         // octets faux : une erreur claire, la même ensuite, et rien d'écrit
