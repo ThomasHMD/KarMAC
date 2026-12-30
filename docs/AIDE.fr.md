@@ -58,9 +58,9 @@ Sans perdre la première. B, C et D restent vides tant que tu n’y as rien sauv
 
 **Sur le FM-1**
 
-1. Garde **SAVE** appuyé et tape la 5ᵉ touche de la rangée du bas.
+1. Garde **SAVE** appuyé et tape le premier do en partant de la gauche.
 2. Change ce que tu veux. A est à l’abri.
-3. Garde **SAVE** appuyé et tape la 6ᵉ.
+3. Garde **SAVE** appuyé et tape le ré juste à sa droite.
 
 </details>
 
@@ -151,7 +151,7 @@ L’appli copie tout le FM-1 sur le Mac, toute seule, après chaque changement.
 
 **Sur le FM-1**
 
-1. Pour reprendre la boucle A : garde **SAVE** appuyé et tape la 1ʳᵉ touche de la rangée du bas.
+1. Pour reprendre la boucle A : garde **SAVE** appuyé et tape la touche blanche tout à gauche (fa).
 2. Appuie sur **PLAY**. Charger ne lance pas la musique.
 
 </details>

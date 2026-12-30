@@ -58,9 +58,9 @@ Without losing the first one. B, C and D stay empty until you save something in 
 
 **On the FM-1**
 
-1. Hold **SAVE** and tap the 5th key of the bottom row.
+1. Hold **SAVE** and tap the first C from the left.
 2. Change anything you like. A is safe.
-3. Hold **SAVE** and tap the 6th one.
+3. Hold **SAVE** and tap the D next to it.
 
 </details>
 
@@ -151,7 +151,7 @@ The app copies the whole FM-1 to the Mac, by itself, after every change.
 
 **On the FM-1**
 
-1. To get loop A back: hold **SAVE** and tap the 1st key of the bottom row.
+1. To get loop A back: hold **SAVE** and tap the white key at the far left (F).
 2. Press **PLAY**. Loading does not start the music.
 
 </details>
