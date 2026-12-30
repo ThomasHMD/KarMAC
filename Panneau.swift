@@ -78,6 +78,12 @@ final class Panneau: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDele
         c.setURLSchemeHandler(Pages(ihm), forURLScheme: "fm1")
         // Fenêtre cachée ou réduite : les minuteurs continuent (le PING qui garde WATCH ouvert).
         c.preferences.inactiveSchedulingPolicy = .none
+        // Fenêtre sur un autre bureau ou recouverte : WebKit étire les minuteurs de la page (une attente de 50 ms en prend 500) et
+        // une écriture sur le FM-1 durait dix fois plus. Réglages non documentés de WebKit : absents, on reste à la lenteur d'avant.
+        for cle in ["hiddenPageDOMTimerThrottlingEnabled", "hiddenPageDOMTimerThrottlingAutoIncreases", "pageVisibilityBasedProcessSuppressionEnabled"]
+        where c.preferences.responds(to: NSSelectorFromString("_set\(cle.prefix(1).uppercased())\(cle.dropFirst()):")) {
+            c.preferences.setValue(false, forKey: cle)
+        }
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "fm1")
         var script = """
         addEventListener('DOMContentLoaded', () => {
@@ -420,8 +426,8 @@ final class Fichiers {
     private func objet(_ d: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] }
 
     /// Écriture atomique : un fichier à côté, puis renommage (qui échoue si la place est prise).
-    /// `sansCorbeille` : la copie en direct réécrit son fichier de l'heure, d'un bloc. Refusé (donc Corbeille) pour tout
-    /// fichier qui n'est pas une sauvegarde automatique de l'appli.
+    /// `sansCorbeille` : la copie en direct réécrit son fichier de l'heure, la chanson ouverte le sien, d'un bloc. Refusé
+    /// (donc Corbeille) pour tout fichier qui n'est ni une sauvegarde automatique de l'appli ni une chanson.
     private func poser(_ donnees: Data, _ nom: String, remplacer: Bool, sansCorbeille: Bool = false) throws -> URL {
         try gestion.createDirectory(at: dossier, withIntermediateDirectories: true)
         let tmp = dossier.appendingPathComponent(".\(UUID().uuidString).tmp")
@@ -431,8 +437,9 @@ final class Fichiers {
         if remplacer {
             u = dossier.appendingPathComponent(nom)
             if gestion.fileExists(atPath: u.path) {
-                let fm1 = (try? Data(contentsOf: u)).flatMap(objet)?["fm1"] as? [String: Any]
-                if sansCorbeille, fm1?["automatique"] as? Bool == true { _ = try gestion.replaceItemAt(u, withItemAt: tmp); return u }
+                let ancien = (try? Data(contentsOf: u)).flatMap(objet)
+                let suivi = (ancien?["fm1"] as? [String: Any])?["automatique"] as? Bool == true || ancien?["format"] as? String == "fm1-chanson"
+                if sansCorbeille, suivi { _ = try gestion.replaceItemAt(u, withItemAt: tmp); return u }
                 try gestion.trashItem(at: u, resultingItemURL: nil)
             }
         }
@@ -599,10 +606,10 @@ func menus() -> NSMenu {
     // Aide : la page montre la page demandée (composants/aide.js).
     let aide = NSMenuItem(), fiches = NSMenu(title: "Aide")
     for (titre, action, touche) in [("Aide KarMAC", "aide", "?"), ("", "", ""),
-                                    ("Une chanson", "aide:chanson", ""), ("Huit touches", "aide:touches", ""),
-                                    ("Une deuxième boucle", "aide:deuxieme", ""), ("Revenir", "aide:revenir", ""),
-                                    ("Enchaîner", "aide:enchainer", ""), ("SONG 1 à 3", "aide:songs", ""),
-                                    ("Une autre chanson", "aide:autre", ""), ("L’écran dit…", "aide:ecran", "")] {
+                                    ("Comment ça marche", "aide:chanson", ""), ("Boucle, chanson ou chaîne ?", "aide:jouer", ""),
+                                    ("Une deuxième boucle", "aide:deuxieme", ""), ("Faire une chanson", "aide:enchainer", ""),
+                                    ("Changer de chanson", "aide:changer", ""), ("Du Mac au FM-1", "aide:mettre", ""),
+                                    ("Revenir en arrière", "aide:avant", "")] {
         if action.isEmpty { fiches.addItem(.separator()); continue }
         fiches.addItem(withTitle: titre, action: #selector(Appli.menuFichier(_:)), keyEquivalent: touche).representedObject = action
     }

@@ -79,13 +79,17 @@ export function horsPartie(globaux) {
   ].filter(Boolean);
 }
 
-// Le même travail : tout le projet, sauf les réglages que la machine garde, la piste choisie (elle suit l'écran, pas la
-// musique) et la somme qui dépend d'eux.
+// Ce qui compte pour dire que deux boucles sont la même : tout le projet, sauf les réglages que la machine garde, la piste
+// choisie (elle suit l'écran, pas la musique) et la somme qui dépend d'eux.
+const IGNORES = [CHOISIE, ...GARDES.flatMap((id) => [GLOBAUX + 2 * id, GLOBAUX + 2 * id + 1])];
+export function octetsCompares(objet) {
+  const d = controlerProjet(objet).slice(0, -4);
+  for (const i of IGNORES) d[i] = 0;
+  return d;
+}
 export function memeTravail(a, b) {
-  const [x, y] = [vueDe(a), vueDe(b)];
-  const ignores = new Set([CHOISIE, ...GARDES.flatMap((id) => [GLOBAUX + 2 * id, GLOBAUX + 2 * id + 1])]);
-  for (let i = 0; i < x.byteLength - 4; i++) if (!ignores.has(i) && x.getUint8(i) !== y.getUint8(i)) return false;
-  return true;
+  const [x, y] = [octetsCompares(a), octetsCompares(b)];
+  return x.every((v, i) => v === y[i]);
 }
 const memesGlobaux = (a, b) => JSON.stringify(trierGlobaux(a)) === JSON.stringify(trierGlobaux(b));
 
@@ -102,6 +106,14 @@ export async function lireGlobaux(karma) {
     pistes[t] = prendre(PAR_PISTE[t], vus);
   });
   return { communs, pistes };
+}
+
+// Les mêmes, sans rien demander : ce que l'écran a vu la dernière fois que chaque piste était choisie, sinon `faute`.
+export function globauxVus(etat, memoire, faute) {
+  if (etat.globaux.length) memoire.communs = prendre(COMMUNS, etat.globaux);
+  const t = etat.globauxDe;
+  if (t !== null && t !== undefined && t === etat.selection) memoire.pistes[t] = prendre(PAR_PISTE[t], etat.globaux);
+  return trierGlobaux({ communs: memoire.communs ?? faute?.communs, pistes: PAR_PISTE.map((_, k) => memoire.pistes[k] ?? faute?.pistes?.[k]) });
 }
 
 // N'écrit que ce qui diffère de `la`, relit, et réessaie une fois. -> true si la machine a tout pris.

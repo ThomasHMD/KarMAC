@@ -5,8 +5,9 @@
 # <dossier>/karma : sources de KARMA (tag et commit ci-dessous) ; <dossier>/gen : en-têtes générés.
 # Il faut git et python3 avec Pillow.
 set -e
-DEPOT="https://github.com/eatyourgreensstudio-dotcom/karma-fm1"
-# Une autre version : KARMA_TAG=v3.2 KARMA_COMMIT=0856dd0 sh outils/sources-karma.sh <autre dossier>
+DEPOT="${KARMA_DEPOT:-https://github.com/eatyourgreensstudio-dotcom/karma-fm1}"
+# Une autre version : KARMA_TAG=v3.2 KARMA_COMMIT=0856dd0 sh outils/sources-karma.sh <autre dossier> (KARMA_DEPOT : un autre
+# dépôt, KARMA_TAG une branche ou un tag ; celle du simulateur 3.2 est dans le README)
 TAG="${KARMA_TAG:-v3.1.6}"
 COMMIT="${KARMA_COMMIT:-1d67ab9}"
 [ -n "$1" ] || { echo "Usage : sh outils/sources-karma.sh <dossier hors synchro>" >&2; exit 2; }

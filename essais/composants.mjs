@@ -1090,7 +1090,7 @@ try {
   verifier(/^Gardé à \d\d:\d\d$/.test(d0.texte), `état de la copie : ${d0.texte}`);
   verifier(await page.eval(() => document.querySelector('.sv-voir').textContent === 'Sauvegardes (0)' && document.querySelector('.sv-sauver').textContent === 'Garder une version'), 'compteur : aucune version gardée à la main');
   verifier(await page.eval(() => /revenir en arrière.*prends Chanson/.test(document.querySelector('.sv-role')?.textContent ?? '') && !/sloop|éditeur web/.test(document.querySelector('.sv-boite').textContent)), 'Sauvegardes : à quoi il sert et quand prendre Chanson, sans jargon');
-  verifier(await page.eval(() => /prends Sauvegardes/.test(document.querySelector('.mx-menu header p').textContent)), 'Chanson : à quoi elle sert et quand prendre Sauvegardes');
+  verifier(await page.eval(() => document.querySelector('.ch-aide').getAttribute('popovertarget') === 'aide-fm1' && document.querySelector('.ch-aide').dataset.fiche === 'songs'), 'Chanson : le bouton Aide ouvre la fiche des chansons');
   // Un réglage, puis une minute passe : la copie part seule, les marques « modifié » restent.
   const lireAuto = () => page.eval(async () => { const { pont } = window.fm1.ctx; const f = (await pont.appeler('fichiers.lister')).find((x) => x.auto); return (await pont.appeler('fichiers.lire', { nom: f.nom })).date; });
   const avantAuto = await lireAuto();
@@ -1536,6 +1536,7 @@ try {
   await page.jusqua(() => document.activeElement?.matches('.mx-charger'));
   verifier(await espace(), 'chanson nommée puis Espace : lecture');
   await arret();
+  await page.clic('.mx-liste li .pt-bouton');
   await page.clic('.mx-renommer');
   await page.jusqua(() => document.activeElement?.matches('.mx-champ-renommer'));
   await page.frapper('Enter', { texte: '\r' });
@@ -2145,9 +2146,11 @@ try {
   await enPage(async (v) => {
     const j = window.fm1.ctx.pont.jumeau;
     const f = j.sysex;
+    const { CMD } = await import('./karma.js');
     let lus = 0;
     const { promise, resolve } = Promise.withResolvers();
-    j.sysex = (c, x) => { if ((c === 30 || c === 33) && ++lus === 235) resolve(); return f(c, x); };
+    // les pas se lisent dans le projet, en 15 morceaux : le geste tombe pendant l'avant-dernier
+    j.sysex = (c, x) => { if (c === CMD.BK_GET && x[0] === 0 && ++lus === 14) resolve(); return f(c, x); };
     await promise;
     j.sysex = f;
     const g = window.fm1.ctx.tableau.transaction('Progression');
@@ -2181,6 +2184,7 @@ try {
   await fini();
   verifier(egal(await synthes(), s1), 'tonalité annulée : la ligne d’avant');
   const v3 = await vol();
+  await lent(30);                              // la tonalité doit finir après le volume
   await enPage(() => { window.enRoute = window.fm1.ctx.transaction('Tonalité', () => window.fm1.ctx.karma.reglerGlobal(104, (window.fm1.ctx.karma.etat.globaux[104] + 5) % 12)); });
   await attendre(120);
   await volume(-4);
@@ -2191,6 +2195,7 @@ try {
   await enPage(() => { const { histoire } = window.fm1.ctx; return histoire.annuler(); });
   await fini();
   verifier(v4 !== v3 && await vol() === v4, `tonalité annulée : le volume tourné pendant ce temps reste (${v3}, ${v4}, ${await vol()})`);
+  await lent(4);
   await toutAnnuler();
   verifier(egal(await synthes(), s0), 'tout annulé');
   await lent(0);

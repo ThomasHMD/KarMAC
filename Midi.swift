@@ -15,7 +15,7 @@ func maintenantNs() -> Double { Double(AudioConvertHostTimeToNanos(AudioGetCurre
 
 enum Sysex {
     /// Ce que l'appli a le droit d'envoyer. Les poussées (23, 24, 26, 32) ne sont jamais des questions.
-    static let permises: Set<UInt8> = Set([1...22, 25...25, 27...31, 33...42, 68...76, 90...90, 93...94].flatMap { $0.map(UInt8.init) })
+    static let permises: Set<UInt8> = Set([1...22, 25...25, 27...31, 33...42, 68...76, 90...90, 93...95].flatMap { $0.map(UInt8.init) })
     static let poussees: Set<UInt8> = [23, 24, 26, 32]
     /// `r` répond-elle bien à la question `cmd a` ? Tout ce que la réponse reprend de la question est comparé
     /// (indices compris) : une réponse en retard ne passe pas pour la suivante.
@@ -26,6 +26,8 @@ enum Sysex {
         case 12: return memes(3)                 // emplacement, début de l'adresse
         case 2, 3, 5, 9, 30, 31, 36, 40, 42, 68, 69, 74, 76: return memes(2)
         case 6, 7, 10, 11, 13, 14, 16, 17, 18, 19, 20, 21, 27, 28, 29, 33, 37, 39, 41, 71, 73: return memes(1)
+        case 95:                                 // les places SONG : la liste, ou l'écho de l'ordre et son statut
+            return a.isEmpty ? r.count > 3 : r.count == 3 && memes(2)
         case 35:                                 // id, rc, adresse (5), longueur (2)
             guard a.count >= 8, r.count >= 9, r[0] == a[0], r[2..<7].elementsEqual(a[1..<6]) else { return false }
             return r[1] != 0 || r[7..<9].elementsEqual(a[6..<8])
@@ -34,13 +36,14 @@ enum Sysex {
     }
     /// Écrit en mémoire flash (long, pas à rejouer à l'aveugle).
     static func flash(_ cmd: UInt8, _ a: [UInt8]) -> Bool {
-        cmd == 9 ? a.first == 1 : [11, 12, 13, 14, 18, 19, 21, 36, 69, 71, 74, 75].contains(cmd)
+        cmd == 9 ? a.first == 1 : cmd == 95 ? a.first == 1 || a.first == 2 : [11, 12, 13, 14, 18, 19, 21, 36, 69, 71, 74, 75].contains(cmd)
     }
     /// Ne change rien à ses réglages. Le choix de piste (27) passe : KARMA le fait pour lire les moteurs, puis le remet.
     static func lecture(_ cmd: UInt8, _ a: [UInt8]) -> Bool {
         switch cmd {
         case 1, 2, 4, 5, 6, 10, 15, 16, 17, 22, 25, 27, 29, 34, 35, 37, 39, 41, 68, 70, 72, 73, 90, 93, 94: true
         case 9: a.first == 2
+        case 95: a.isEmpty
         case 28, 33: a.count == 1
         case 30, 31: a.count == 2
         default: false

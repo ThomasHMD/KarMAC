@@ -112,10 +112,12 @@ async function solidite() {
     const vrai = x.pont.sysex;
     const juste = structuredClone(x.karma.etat.pistes[3].pas[3]);
     let decalees = 1;
-    x.pont.sysex = (cmd, args, o) => (cmd === CMD.DRUM_STEP && args.length === 1 && args[0] === 3 && decalees-- > 0 ? vrai(cmd, [2], o) : vrai(cmd, args, o));
+    // sans la liste de la mémoire (vieux KARMA), les pas se lisent un par un
+    const sansListe = (cmd, args, o) => (cmd === CMD.BK_LIST ? Promise.reject(new Error('délai dépassé')) : vrai(cmd, args, o));
+    x.pont.sysex = (cmd, args, o) => (cmd === CMD.DRUM_STEP && args.length === 1 && args[0] === 3 && decalees-- > 0 ? vrai(cmd, [2], o) : sansListe(cmd, args, o));
     await x.karma.relire();
-    verifier(egal(x.karma.etat.pistes[3].pas[3], juste), 'réponse en retard refusée et question reposée');
-    x.pont.sysex = (cmd, args, o) => (cmd === CMD.DRUM_STEP && args.length === 1 && args[0] === 3 ? vrai(cmd, [2], o) : vrai(cmd, args, o));
+    verifier(decalees < 1 && egal(x.karma.etat.pistes[3].pas[3], juste), 'réponse en retard refusée et question reposée');
+    x.pont.sysex = (cmd, args, o) => (cmd === CMD.DRUM_STEP && args.length === 1 && args[0] === 3 ? vrai(cmd, [2], o) : sansListe(cmd, args, o));
     await refuse(() => x.karma.relire(), 'réponse toujours à côté');
     fermer(x);
   }
@@ -241,8 +243,7 @@ async function solidite() {
     const calme = () => attendre(1700);
     const bouton = async (nom) => { await ecran.boutons(bit(nom)); await attendre(60); await ecran.boutons(0); await attendre(60); };
     verifier(egal(await ecarts(), []), 'au départ, identiques');
-    const photosAvant = x.vues.get(CMD.BK_GET) ?? 0;
-    const listes = x.vues.get(CMD.BK_LIST) ?? 0;
+    const journalAvant = x.journal.length;
     const gestes = [
       ['ALGORITHM (piste)', () => ecran.encodeur(1, 1)],
       ['ENV + KNOB 1', async () => { await bouton('ENV'); await ecran.encodeur(3, 4); }],
@@ -270,7 +271,8 @@ async function solidite() {
         await attendre(500);
       }
     }
-    verifier((x.vues.get(CMD.BK_GET) ?? 0) === photosAvant && (x.vues.get(CMD.BK_LIST) ?? 0) === listes, 'aucune relecture de la mémoire pendant les gestes');
+    const autres = x.journal.slice(journalAvant).filter((q) => q.cmd === CMD.BK_GET && q.args[0] !== 0).length;
+    verifier(!autres, `pendant les gestes, seul le projet en cours est relu (${autres})`);
     await ecran.boutons(bit('PLAY'));
     await ecran.boutons(0);
     await ecran.boutons(bit('REC') | bit('SAVE'));
@@ -409,7 +411,9 @@ async function directe() {
     await attendre(150);
     await a.x.karma.vider();
     await a.x.karma.reglerGlobal(13, a.x.karma.etat.globaux[13] === 1 ? 0 : 1);
+    const avantRelire = a.trames(CMD.BK_LIST);
     await a.x.karma.relire();
+    n += a.trames(CMD.BK_LIST) - avantRelire;            // l'écran relit les pas dans le projet : ce n'est pas une copie
     await a.x.jumeau.lecture(true);
     await tourner(a.x, 30);
     await a.x.jumeau.lecture(false);
@@ -631,7 +635,8 @@ async function directe() {
       const delais = [];
       while (tant(delais.length)) {
         await attendre(35 + Math.random() * 7);
-        const arrivee = new Promise((r) => { parti = r; });
+        const { promise: arrivee, resolve } = Promise.withResolvers();
+        parti = resolve;
         const t0 = performance.now();
         x.karma.regler(0, 1, v = v === 40 ? 41 : 40);
         delais.push((await arrivee) - t0);
@@ -644,7 +649,7 @@ async function directe() {
     const t0 = performance.now();
     let duree;
     const copies = (async () => {
-      for (let i = 0; i < 3; i++) await x.karma.lireDifference(new Map());     // à froid : tout relire
+      for (let i = 0; i < 3; i++) await x.karma.lireDifference(new Map(), { frais: true });     // à froid : tout relire
       duree = (performance.now() - t0) / 3;
       fini = true;
     })();
@@ -655,7 +660,7 @@ async function directe() {
     notes.push(`réglage pendant une copie complète (${Math.round(duree)} ms, trames de 4 ms, ${pendant.length} essais) : départ médiane ${mediane(pendant).toFixed(1)} ms, max ${pendant.at(-1).toFixed(1)} ms ; sans copie ${mediane(seul).toFixed(1)} / ${seul.at(-1).toFixed(1)} ms`);
     verifier(pendant.length >= 5 && pendant.at(-1) < 25 && ajout[0] < 8, `le réglage n’attend pas la fin de la copie (ajout ${ajout.map((z) => z.toFixed(1))} ms)`);
     // vider() (annulations, sauvegarde) n'attend pas la copie de fond
-    const copie = x.karma.lireDifference(new Map());
+    const copie = x.karma.lireDifference(new Map(), { frais: true });
     let terminee = false;
     copie.then(() => { terminee = true; });
     await attendre(15);
@@ -726,8 +731,9 @@ async function telecommande() {
   const lecture = { joue: false, basculer: async () => { faits.push('lecture'); lecture.joue = true; }, arreter: async () => { faits.push('arret'); lecture.joue = false; } };
   const karma = { etat: { connecte: true, pret: true, globaux: [95], pistes: [{}, {}, {}, {}], surcharge: null }, nomSon: (i) => `son ${i + 1}` };
   let etat = null;
-  const piloter = creerPilote({ karma, miroir: null, lecture, pont: { sur: (_, f) => { etat = f; }, appeler: async (o) => { faits.push(o); } },
-    pisteParPiste: () => faits.push('pistes'), histoire: { annuler: async () => faits.push('annuler') }, hasard: { tirer: async (i) => faits.push(`random ${i}`) } });
+  const ctx = { karma, miroir: null, lecture, pont: { sur: (_, f) => { etat = f; }, appeler: async (o) => { faits.push(o); } },
+    pisteParPiste: () => faits.push('pistes'), arreterSerie: null, histoire: { annuler: async () => faits.push('annuler') }, hasard: { tirer: async (i) => faits.push(`random ${i}`) } };
+  const piloter = creerPilote(ctx);
   etat({ relais: { marche: true, retard: 10 }, tempo: { synchro: true } });
   const refus = (o, p) => piloter(o, p).then(() => null, (e) => e.message);
   verifier((await piloter('lecture')).joue && (await piloter('lecture')).joue && faits.join() === 'lecture', 'lecture deux fois : une seule bascule');
@@ -739,10 +745,12 @@ async function telecommande() {
   verifier(e.synchro && e.bpm === 95 && e.pistes[2] === 'son 3' && e.relais.retard === 10 && ORDRES.length === 8, `état (${JSON.stringify(e)})`);
   faits.length = 0;
   await piloter('finprise'); await piloter('prise');
-  await piloter('pistes');
-  etat({ wav: { mode: 'direct' } }); await piloter('prise'); await piloter('pistes'); await piloter('finprise');
+  await piloter('enregistrer-pistes');
+  etat({ wav: { mode: 'direct' } }); await piloter('prise'); await piloter('enregistrer-pistes'); await piloter('finprise');
+  ctx.arreterSerie = () => faits.push('série arrêtée');
   etat({ wav: { mode: 'serie' } }); await piloter('prise'); await piloter('finprise');
-  verifier(faits.join() === 'wav.direct,pistes,wav.arreter', `prise : une seule à la fois, et « piste par piste » jamais coupé (${faits})`);
+  verifier(faits.join() === 'wav.direct,pistes,wav.arreter,série arrêtée', `prise : une seule à la fois ; finprise arrête aussi « piste par piste » (${faits})`);
+  verifier(/inconnu/.test(await refus('pistes')), '« pistes » seul ne lance plus rien');
   karma.etat.pret = false;
   verifier(/prêt/.test(await refus('lecture')) && (await piloter('etat')).connecte, 'FM-1 pas prêt : l’état répond, le reste refuse');
 }
@@ -1510,6 +1518,87 @@ titre('sons utilisateur');
   await s.jumeau.lecture(true);
   await s.jumeau.avancer(3);
   await refuse(() => s.karma.rangerUtilisateur(0, 30, 'X'), 'séquence en marche : refusé');
+  fermer(s);
+}
+
+titre('Pas lus dans le projet');
+// À l'arrêt, l'écran prend les 256 pas dans l'objet 0. Comparé à ce que KARMA répond pas à pas, sur des projets tirés au hasard.
+{
+  const { pasDuProjet, decoderPas, decoderBatterie, emballerProjet } = await import('../ihm/karma.js');
+  const s = await monter({});
+  await s.karma.connecter();
+  let graine = 7;
+  const tirage = (n) => { graine = (Math.imul(graine, 1103515245) + 12345) >>> 0; return (graine >>> 12) % n; };
+  const unParUn = async (t) => {
+    const micro = await s.brut(CMD.MICRO_GET, [t]);
+    const l = Array.from(await s.brut(CMD.LOCK_GET, [t]));
+    const pas = [];
+    for (let i = 0; i < 64; i++) {
+      const r = await s.brut(t === 3 ? CMD.DRUM_STEP : CMD.TRACK_STEP, t === 3 ? [i] : [t, i]);
+      const f = lireV14; const verrous = {};
+      for (let k = 0; k < l[1]; k++) if (l[2 + 4 * k] === i) verrous[l[3 + 4 * k]] = f(l, 4 + 4 * k);
+      pas.push({ ...(t === 3 ? decoderBatterie(r.slice(1)) : decoderPas(r.slice(2))), decalage: micro[1 + i] - 64, verrous });
+    }
+    return pas;
+  };
+  const base = s1.objects.find((o) => o.id === 0);
+  const reglages = s1.objects.find((o) => o.id === 1);
+  const rangees = (reference?.objects ?? []).filter((o) => o.id >= 2 && o.id <= 5 && o.len);
+  let faux = 0; let compares = 0; let verrouilles = 0;
+  for (let essai = 0; essai < 16 + rangees.length; essai++) {
+    let objet = rangees[essai - 16];
+    if (!objet) {
+      const d = Uint8Array.fromBase64(base.data);
+      const vue = new DataView(d.buffer);
+      for (let t = 0; t < 4; t++) {
+        const o = 76 + 934 * t;
+        for (let i = 0; i < 64; i++) {
+          const q = o + 134 + 10 * i;
+          if (t === 3) { for (let k = 0; k < 10; k++) d[q + k] = tirage(256); } else {
+            for (let k = 0; k < 4; k++) d[q + k] = 24 + tirage(80);
+            d.set([tirage(5), tirage(3), tirage(4), tirage(128), tirage(256), tirage(256)], q + 4);
+          }
+          d[o + 774 + i] = tirage(256);
+        }
+        for (let k = 0; k < 24; k++) { const v = o + 838 + 4 * k; d[v] = tirage(2) ? tirage(64) : 255; d[v + 1] = 1 + tirage(4); vue.setInt16(v + 2, tirage(100), true); }
+      }
+      objet = emballerProjet(d, 0);
+    }
+    await s.karma.restaurer({ format: 'sloop-backup', version: 1, firmware: s.karma.etat.machine.version, objects: [{ ...objet, id: 0 }, reglages] }, { objets: [0] });
+    const [la] = await s.karma.lireObjets({ objets: [0] });
+    const lu = pasDuProjet(la);
+    for (let t = 0; t < 4; t++) {
+      const vrai = await unParUn(t);
+      for (let i = 0; i < 64; i++) {
+        compares++;
+        const { condition, ...reste } = lu[t][i];
+        const trie = (o) => JSON.stringify(o, Object.keys(o).toSorted().concat('actif', 'niveau', ...Object.keys(o.verrous)));
+        if (trie(reste) !== trie(vrai[i])) faux++;
+        const ecran = s.karma.etat.pistes[t].pas[i];
+        if (trie({ ...reste, condition }) !== trie(ecran)) faux++;
+        verrouilles += Object.keys(vrai[i].verrous).length;
+      }
+    }
+  }
+  verifier(!faux && compares === 256 * (16 + rangees.length) && verrouilles > 100, `${faux} pas différents sur ${compares}, ${verrouilles} verrous`);
+  const conditions = await s.brut(CMD.FILL_GET, [0]);
+  verifier(s.karma.etat.pistes[0].pas.some((p) => p.condition) === (rangees.length ? conditions.slice(1).some(Boolean) : true), 'les conditions suivent');
+  const compte = (c) => s.vues.get(c) ?? 0;
+  const total = () => [...s.vues].filter(([c]) => c !== CMD.STAT && c !== CMD.PING).reduce((n, [, x]) => n + x, 0);
+  let avant = [compte(CMD.TRACK_STEP), total()];
+  await s.karma.relire();
+  verifier(compte(CMD.TRACK_STEP) === avant[0] && total() - avant[1] < 25, `à l'arrêt, tout relire : ${total() - avant[1]} questions`);
+  const remettre = async () => { await s.karma.restaurer({ format: 'sloop-backup', version: 1, firmware: s.karma.etat.machine.version, objects: [base, reglages] }, { objets: [0] }); await attendre(400); await s.karma.vider(); };
+  await remettre();                                     // la machine garde quelques réglages : l'empreinte n'est pas celle du fichier
+  avant = [compte(CMD.BK_GET), compte(CMD.TRACK_STEP), total()];
+  await remettre();
+  verifier(compte(CMD.BK_GET) === avant[0] && compte(CMD.TRACK_STEP) === avant[1], 'une boucle déjà vue est remise sans rien relire octet par octet');
+  notes.push(`remettre une boucle connue : ${total() - avant[2]} questions`);
+  await s.jumeau.lecture(true); await s.jumeau.avancer(4); await attendre(200);
+  avant = compte(CMD.TRACK_STEP);
+  await s.karma.relire();
+  verifier(compte(CMD.TRACK_STEP) - avant === 192, `en lecture, un pas à la fois : ${compte(CMD.TRACK_STEP) - avant}`);
+  verifier(!s.erreurs.length, `aucune erreur : ${s.erreurs}`);
   fermer(s);
 }
 

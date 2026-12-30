@@ -4,7 +4,7 @@ KarMAC is GPL-3.0-only. This page lists what it contains that was written by oth
 
 ## KARMA and what it is built on (inside `ihm/jumeau/karma.wasm` and `karma-3.2.wasm`)
 
-- **Source:** <https://github.com/eatyourgreensstudio-dotcom/karma-fm1>. `karma.wasm` is built from tag `v3.1.6` (commit `1d67ab9`), `karma-3.2.wasm` from tag `v3.2` (commit `0856dd0`). KARMA is by Ariel Muchnik, a fork of SLOOP (isod89), based on Felucca (Leo Kuroshita, Hügelton Instruments).
+- **Source:** <https://github.com/eatyourgreensstudio-dotcom/karma-fm1>. `karma.wasm` is built from tag `v3.1.6` (commit `1d67ab9`), `karma-3.2.wasm` from tag `v3.2` (commit `0856dd0`) plus the changes of my pull request, commit `59de3ff` of the branch `songs-over-usb` of <https://github.com/ThomasHMD/karma-fm1>. KARMA is by Ariel Muchnik, a fork of SLOOP (isod89), based on Felucca (Leo Kuroshita, Hügelton Instruments).
 - **Licence:** GPL-3.0-only ([`ihm/jumeau/LICENSE`](ihm/jumeau/LICENSE)).
 - **Changes:** [`ihm/jumeau/compiler.sh`](ihm/jumeau/compiler.sh) changes one line of `firmware/src/eng_prism.c`, on a copy of the sources, so that the FOLD model does not crash the simulator. Nothing else is changed. [`ihm/jumeau/karma_jumeau.c`](ihm/jumeau/karma_jumeau.c) compiles the sources to WebAssembly, with memory in place of the flash and buffers in place of USB.
 

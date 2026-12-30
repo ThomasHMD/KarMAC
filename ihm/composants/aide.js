@@ -1,103 +1,94 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// L'aide : les gestes sur le FM-1, en huit pages dessinées. Une fenêtre qui ne parle jamais à la
-// machine : façade dessinée, écrans relevés sur le jumeau (../aide/*.png), texte vrai.
+// L'aide : le modèle, les trois façons de jouer, puis une page dessinée par envie : trois chansons dans
+// le FM-1, quatre boucles par chanson, et « ta boucle » où l'on travaille. Une fenêtre qui ne parle jamais à la machine : façade
+// dessinée, écrans relevés sur le jumeau (../aide/*.png), texte vrai.
 import { feuille, h, menage } from './jeu-commun.js';
 
 /* ============================================================================================================
-   TOUS LES TEXTES DE L'AIDE, et rien d'autre : une correction se fait ici.
+   TOUS LES TEXTES DE L'AIDE, et rien d'autre : une correction se fait ici. [SAVE] dessine une touche.
    Les phrases sur les gestes du FM-1 sont aussi prouvées sur le jumeau (essais/aide-gestes.mjs) : en changer une
    fait tomber essais/aide.mjs tant que la preuve n'a pas suivi.
    ============================================================================================================ */
 const T = {
-  fenetre: { bouton: 'Aide', titre: 'Aide', sous: 'Les gestes sur le FM-1.', fermer: 'Fermer', onglets: 'Les pages' },
+  fenetre: { bouton: 'Aide', titre: 'Aide', sous: 'En orange : ce que tu touches.', fermer: 'Fermer', onglets: 'Les pages' },
   commun: {
-    entends: 'Tu entends', prete: 'Prête, mais ne joue pas', vide: 'vide', allume: 'vient de changer',
-    dansFm1: 'Dans le FM-1', surMac: 'Sur le Mac', rien: 'rien', bouton: 'Bouton : ', etape: 'Étape ', suite: '…',
-    charger: 'CHARGER', sauver: 'SAUVER', charger4: 'CHARGER : les quatre premières touches du bas', sauver4: 'SAUVER : les quatre suivantes',
+    vide: 'Vide', etape: 'Étape ', surMac: 'Sur le Mac', surFm1: 'Sur le FM-1', resultat: 'À la fin', bouton: 'bouton ', mesures: ' mesures', joue: 'joue ', ouverte: 'Ouverte', ouvrir: 'Ouvrir',
+    taBoucle: 'Ta boucle', sauverIci: 'Sauver ici', ajouter: 'Ajouter à la suite', mettre: 'Mettre dans SONG',
+    charger: 'CHARGER', sauver: 'SAUVER',
   },
-  boucles: { couplet: 'couplet', refrain: 'refrain', pont: 'pont', fin: 'fin', intro: 'intro', montee: 'montée' },
+  boucles: { couplet: 'couplet', refrain: 'refrain', pont: 'pont', intro: 'intro', montee: 'montée' },
   chansons: { noel: 'Soleil', dark: 'Orage' },
 
   chanson: {
-    onglet: 'Une chanson', titre: 'Une chanson, quatre boucles', sous: 'A, B, C, D : à quoi ça sert.',
-    fin: ['A, B, C et D sont les boucles d’UNE chanson.', 'Une autre chanson a son A, son B, son C et son D à elle.'],
+    onglet: 'Comment ça marche', titre: 'Trois chansons, quatre boucles dans chacune',
+    songs: 'Le FM-1 a trois places. Une seule chanson est ouverte.',
+    boucles: 'Les boucles, à placer dans ta chanson. Une boucle, c’est tes 4 pistes ensemble.',
+    travail: 'Tu travailles toujours ici.',
+    ordre: 'Ta chanson joue ça, dans cet ordre. Une boucle peut y revenir.',
+    fin: ['Sauver ici copie ta boucle dans A, B, C ou D.', 'Charger fait l’inverse : A, B, C ou D remplace ta boucle.'],
   },
-  touches: {
-    onglet: 'Huit touches', titre: 'Huit touches à connaître', sous: 'Garde SAVE appuyé, et tape une touche du bas.',
-    facade: 'Le FM-1 : SAVE est allumé. Les quatre premières touches du bas, A B C D, chargent ; les quatre suivantes, A B C D, sauvent.',
-    gestes: [
-      ['SAUVER dans A', 'SAVED A', 'Ta boucle est copiée dans A.', 'Ensuite A est à l’abri : elle ne bouge plus.'],
-      ['CHARGER A', 'LOADED A', 'A remplace ta boucle. Appuie sur PLAY pour l’entendre.', 'Ensuite tu es dans A : tant que ça joue, tes changements vont dans A.'],
+  // trois façons de jouer : [le nom, ce que dit la machine, ce que fait PLAY, comment on y va, à savoir, le bouton de KarMAC]
+  jouer: {
+    onglet: 'Boucle, chanson ou chaîne ?', titre: 'Boucle, chanson ou chaîne ?', sous: 'Trois façons de jouer ce que tu as fait.',
+    sansFin: 'sans fin', stop: 'stop', pasDeBouton: 'Pas de bouton.',
+    modes: [
+      { nom: 'Ta boucle', mode: 'LOOP MODE', dit: '[PLAY] répète ta boucle, sans fin.', geste: 'Au démarrage, c’est toujours ce mode. Depuis SONG MODE, pour y revenir : [HOME], [SAVE], [OCT−].',
+        bouton: '▶ Ta boucle', ecran: 'Écran du FM-1 en lecture : LOOP, en haut.' },
+      { nom: 'Toute la chanson', mode: 'SONG MODE', dit: '[PLAY] joue l’ordre une fois, puis s’arrête.', geste: 'Musique arrêtée : [HOME], [SAVE], [OCT−]. L’écran dit SONG MODE. Les mêmes touches reviennent en LOOP MODE, et [REC] aussi.',
+        bouton: '▶ Toute la chanson', ecran: 'Écran du FM-1 : SONG MODE, PLAYING.' },
+      { nom: 'Une chaîne', mode: 'CHAIN', dit: 'A, B, B jouent en rond. [PLAY] arrête et oublie la chaîne.', geste: 'Pendant que ça joue : garde [SAVE] appuyé, tape A, B, B. Pour la garder, fais une chanson.',
+        facade: 'Le FM-1 : SAVE est allumé, et les touches A et B de CHARGER, première et deuxième du bas.' },
     ],
-    fin: ['Charger remplace ta boucle sans rien demander.', 'Tu y tiens ? Sauve-la d’abord.'],
+    fin: ['La chanson ne s’arrête jamais ?', '« Recommencer à la fin » est coché, ou c’est le Mac qui donne le tempo (Synchro).'],
   },
   deuxieme: {
-    onglet: 'Une deuxième boucle', titre: 'J’ai une boucle, j’en veux une deuxième', sous: 'Sans perdre la première.',
-    cases: [
-      { titre: 'Ta boucle te plaît : sauve-la dans A', sous: 'Garde SAVE appuyé et tape cette touche.', legende: 'SAVED A : c’est fait',
-        facade: 'Le FM-1 : SAVE est allumé, et la touche A de SAUVER, cinquième du bas.', ecran: 'Écran du FM-1 : SAVED A.' },
-      { titre: 'Change ce que tu veux', sous: 'Les notes, les sons, la batterie. A est à l’abri.' },
-      { titre: 'La nouvelle te plaît : sauve-la dans B', sous: 'Garde SAVE appuyé et tape cette touche.', legende: 'SAVED B : c’est fait',
-        facade: 'Le FM-1 : SAVE est allumé, et la touche B de SAUVER, sixième du bas.', ecran: 'Écran du FM-1 : SAVED B.' },
+    onglet: 'Une deuxième boucle', titre: 'Faire une deuxième boucle', sous: 'Sans perdre la première. B, C et D restent vides tant que tu n’y as rien sauvé.',
+    mac: ['Ta boucle te plaît : dans la fenêtre Chanson, sauve-la dans A.', 'Change ce que tu veux. A est à l’abri.', 'La nouvelle te plaît : sauve-la dans B.'],
+    fm1: [
+      { titre: 'Garde [SAVE] appuyé et tape cette touche.', facade: 'Le FM-1 : SAVE est allumé, et la touche A de SAUVER, cinquième du bas.', ecran: 'Écran du FM-1 : SAVED A.' },
+      { titre: 'Change ce que tu veux. A est à l’abri.' },
+      { titre: 'Garde [SAVE] appuyé et tape la suivante.', facade: 'Le FM-1 : SAVE est allumé, et la touche B de SAUVER, sixième du bas.', ecran: 'Écran du FM-1 : SAVED B.' },
     ],
-    fin: ['L’écran dit AGAIN ? La place est déjà prise, rien n’est encore fait.', 'Tape encore dans les 3 secondes pour remplacer, ou choisis une autre lettre.'],
-  },
-  revenir: {
-    onglet: 'Revenir', titre: 'Je veux revenir au couplet', sous: 'Il est dans A. Là, tu travailles le refrain.',
-    cases: [
-      { titre: 'Sauve ton refrain dans B', sous: 'Sinon il est perdu. L’écran dit AGAIN ? B est prise : retape, ou prends C.', legende: 'Il faut lire SAVED B',
-        facade: 'Le FM-1 : SAVE est allumé, et la touche B de SAUVER, sixième du bas.', ecran: 'Écran du FM-1 : SAVED B.' },
-      { titre: 'Arrête avec PLAY, puis charge A', sous: 'Garde SAVE appuyé et tape cette touche, tout à gauche.', legende: 'LOADED A',
-        facade: 'Le FM-1 : SAVE est allumé, et la touche A de CHARGER, première du bas.', ecran: 'Écran du FM-1 : LOADED A.' },
-      { titre: 'Appuie sur PLAY', sous: 'Charger ne lance pas la musique.',
-        facade: 'Le FM-1 : PLAY est allumé.', ecran: 'Écran d’accueil du FM-1 en lecture.' },
-    ],
-    fin: ['Tu es dans A : elle n’est plus à l’abri, tes changements vont dedans.', 'Pour une variante : sauve-la d’abord dans C (SAVED C), puis change.'],
+    fin: ['L’écran dit AGAIN ? Il y a déjà une boucle ici, rien n’est encore fait.', 'Retape dans les 3 secondes pour la remplacer.'],
   },
   enchainer: {
-    onglet: 'Enchaîner', titre: 'Je veux les enchaîner', sous: 'Couplet, refrain, refrain, et ça recommence.',
-    cases: [
-      { titre: 'Sauve ta boucle, et fais jouer', sous: 'L’enchaînement va la remplacer. Rien ne joue ? Appuie sur PLAY.',
-        facade: 'Le FM-1 : PLAY est allumé.', ecran: 'Écran d’accueil du FM-1 en lecture.' },
-      { titre: 'Garde SAVE appuyé, tape A, puis B, puis B', sous: 'Ne lâche SAVE qu’après la dernière.', legende: 'CHAIN A B B',
-        facade: 'Le FM-1 : SAVE est allumé, et les touches A et B de CHARGER, les deux premières du bas.', ecran: 'Écran du FM-1 : CHAIN A B B.' },
-      { titre: 'Lâche SAVE : à la mesure suivante, tu entends' },
+    onglet: 'Faire une chanson', titre: 'Faire une chanson de bout en bout', sous: 'Couplet, refrain, refrain, couplet : tu écris l’ordre, une fois pour toutes.',
+    mac: [{ titre: 'Écris l’ordre : « Ajouter à la suite », A, B, B, A.', boutons: ['[−] [+] combien de mesures'] }, 'Écoute-la en entier.', 'Elle est gardée toute seule, dans sa place et sur le Mac.'],
+    fm1: [
+      { titre: 'Écris l’ordre. Musique arrêtée : [HOME], puis [SAVE].', boutons: ['[KNOB 4] combien de lignes', '[KNOB 1] quelle ligne', '[KNOB 2] sa boucle', '[KNOB 3] ses mesures'],
+        facade: 'Le FM-1 : HOME, SAVE et les quatre KNOB sont allumés.', ecran: 'Écran du FM-1 : SONG, quatre lignes, A, B, B et A.' },
+      { titre: 'Écoute-la : [OCT−], l’écran dit SONG MODE, puis [PLAY].', facade: 'Le FM-1 : OCT− et PLAY sont allumés.', ecran: 'Écran du FM-1 : SONG MODE.' },
+      { titre: 'Garde-la. Musique arrêtée : [HOME], deux fois [SAVE], [KNOB 1] sur sa place, puis [KNOB 4], deux crans à droite.', facade: 'Le FM-1 : HOME, SAVE, KNOB 1 et KNOB 4 sont allumés.', ecran: 'Écran du FM-1 : SAVED SONG 1.' },
     ],
-    fin: ['Musique arrêtée, chaque touche charge, sans rien enchaîner.', 'PLAY arrête et oublie l’enchaînement. Le refaire : PLAY, puis SAVE + A, B, B.'],
+    fin: ['Pour réentendre seulement ta boucle, refais [HOME], [SAVE], [OCT−].', 'L’écran dit LOOP MODE.'],
   },
-  songs: {
-    onglet: 'SONG 1 à 3', titre: 'Garder une chanson dans le FM-1', sous: 'Trois places : SONG 1, SONG 2, SONG 3.',
-    cases: [
-      { titre: 'Musique arrêtée, appuie deux fois sur SAVE', sous: 'KNOB 1 choisit la place : une vide (EMPTY), ou la sienne.', legende: 'SONGS',
-        facade: 'Le FM-1 : SAVE et KNOB 1 sont allumés.', ecran: 'Écran du FM-1 : SONGS, les trois places.' },
-      { titre: 'Garde ta chanson : KNOB 4', sous: 'Deux crans à droite, coup sur coup.', legende: 'SAVED SONG 1',
-        facade: 'Le FM-1 : KNOB 4 est allumé.', ecran: 'Écran du FM-1 : SAVED SONG 1.' },
-      { titre: 'Reprends-la plus tard : KNOB 3', sous: 'Deux crans à droite, coup sur coup.', legende: 'LOADED SONG 1',
-        facade: 'Le FM-1 : KNOB 3 est allumé.', ecran: 'Écran du FM-1 : LOADED SONG 1.' },
+  changer: {
+    onglet: 'Changer de chanson', titre: 'Changer de chanson', sous: 'La place au cadre blanc est la chanson ouverte.',
+    mac: ['Ouvre la fenêtre Chanson.', 'Clique une autre place. Celle que tu quittes est gardée toute seule.'],
+    fm1: [
+      { titre: 'Musique arrêtée : [HOME], puis deux fois [SAVE].', facade: 'Le FM-1 : HOME et SAVE sont allumés.', ecran: 'Écran du FM-1 : SONGS, les trois places.' },
+      { titre: 'Sauve ta chanson : [KNOB 1] sur sa place, puis [KNOB 4], deux crans à droite.', facade: 'Le FM-1 : KNOB 1 et KNOB 4 sont allumés.', ecran: 'Écran du FM-1 : SAVED SONG 1.' },
+      { titre: 'Ouvre l’autre : [KNOB 1] sur sa place, puis [KNOB 3], deux crans à droite.', facade: 'Le FM-1 : KNOB 1 et KNOB 3 sont allumés.', ecran: 'Écran du FM-1 : LOADED SONG 2.' },
     ],
-    fin: ['Reprendre une chanson remplace celle en cours : garde-la d’abord.', 'KNOB 2 efface une place. N’y touche pas.'],
+    fin: ['Sur le FM-1, ne saute pas l’étape 2 :', 'ouvrir une chanson remplace celle qui est ouverte. Laisse [KNOB 2] tranquille : il efface la place.'],
   },
-  autre: {
-    onglet: 'Une autre chanson', titre: 'Je veux commencer une autre chanson', sous: 'Sur le Mac, dans KarMAC : le bouton Chanson.',
-    cases: [
-      { titre: 'Garde celle que tu as', sous: 'Écris son nom, Soleil, puis clique.', bouton: 'Garder la chanson' },
-      { titre: 'Repars de zéro', sous: 'Ta boucle, A, B, C et D se vident. Soleil est sur le Mac.', bouton: 'Nouvelle chanson' },
-      { titre: 'Pour retrouver Soleil', sous: 'Garde Orage d’abord. Puis Charger, à côté de Soleil.', bouton: 'Charger' },
+  mettre: {
+    onglet: 'Du Mac au FM-1', titre: 'Mettre une chanson du Mac dans le FM-1', sous: 'Dans SONG 1, 2 ou 3. Un numéro en blanc : elle y est déjà.',
+    mac: ['Dans la fenêtre Chanson, trouve-la sous « Sur le Mac ».', 'Clique le numéro de la place.'],
+    fm1: [
+      { titre: 'Rien à faire. Pour vérifier, musique arrêtée : [HOME], puis deux fois [SAVE].', facade: 'Le FM-1 : HOME et SAVE sont allumés.', ecran: 'Écran du FM-1 : SONGS, deux places prises.' },
     ],
-    fin: ['Charger remplace ta boucle, A, B, C et D dans le FM-1.', 'Un clic de trop ? ⌘Z remet la chanson d’avant.'],
+    fin: ['La place est déjà prise ?', 'Ce qui y était est d’abord copié sur le Mac.'],
   },
-  ecran: {
-    onglet: 'L’écran dit…', titre: 'L’écran dit…', sous: 'Ce que ça veut dire, et quoi faire.',
-    messages: [
-      ['SAVED A', 'Ta boucle est copiée dans A.', 'Rien à faire.'],
-      ['AGAIN: A', 'A est déjà prise. Rien n’est fait.', 'Tape encore dans les 3 secondes pour la remplacer.'],
-      ['LOADED A', 'A est chargée, mais ne joue pas.', 'Appuie sur PLAY.'],
-      ['NEXT: B', 'Ça jouait : B arrive à la mesure suivante.', 'Rien à faire. Seul le tempo reste celui d’avant.'],
-      ['EMPTY C', 'C est vide. Rien ne change.', 'Sauve d’abord une boucle dans C.'],
-      ['STOP FIRST', 'Il faut arrêter la musique.', 'Appuie sur PLAY, puis recommence.'],
-      ['SONG PLAYS', 'Une chanson entière est en train de jouer.', 'Appuie sur PLAY pour l’arrêter, puis recommence.'],
+  avant: {
+    onglet: 'Revenir en arrière', titre: 'Revenir en arrière', sous: 'L’appli copie tout le FM-1 sur le Mac, toute seule, après chaque changement.',
+    cas: true,
+    mac: ['Un clic de trop ? [⌘Z]', 'Ce que tu avais il y a une heure, ou hier ? Ouvre Sauvegardes, choisis l’heure, clique Restaurer.', 'Un moment à ne pas perdre ? Garde une version : elle ne s’efface jamais toute seule.', 'Tu veux éteindre ? Arrête la musique et attends quelques secondes. L’heure de « Gardé à », en haut à droite, est celle de la copie.'],
+    fm1: [
+      { titre: 'Pour reprendre la boucle A : garde [SAVE] appuyé et tape cette touche.', facade: 'Le FM-1 : SAVE est allumé, et la touche A de CHARGER, première du bas.', ecran: 'Écran du FM-1 : LOADED A.' },
+      { titre: 'Appuie sur [PLAY]. Charger ne lance pas la musique.', facade: 'Le FM-1 : PLAY est allumé.', ecran: 'Écran d’accueil du FM-1 en lecture.' },
     ],
-    fin: ['Avant d’éteindre : sauve ta boucle, arrête la musique, attends 5 secondes.', 'Si tu éteins pendant que ça joue, tes derniers SAVED sont perdus.'],
+    fin: ['Sur le FM-1, charger remplace ta boucle sans rien demander.', 'Tu y tiens ? Sauve-la d’abord dans A, B, C ou D, là où c’est vide.'],
   },
 };
 
@@ -111,7 +102,7 @@ const ENCRE = { A: '#fff', B: SOMBRE, C: SOMBRE, D: '#fff' };
 // le dessin d'une boucle : huit barres et sa couleur
 const FORMES = {
   couplet: [[2, 1, 3, 1, 2, 1, 3, 1], '#c9b8ff'], refrain: [[5, 2, 6, 3, 5, 6, 2, 6], '#ff9db5'],
-  pont: [[1, 1, 1, 4, 1, 1, 1, 4], '#9ae6e0'], fin: [[6, 5, 4, 3, 3, 2, 1, 1], '#f3d9a0'],
+  pont: [[1, 1, 1, 4, 1, 1, 1, 4], '#9ae6e0'],
   intro: [[1, 2, 3, 4, 1, 2, 3, 4], '#a9c7ff'], montee: [[1, 2, 2, 3, 4, 4, 5, 6], '#b6e3a8'],
 };
 
@@ -132,7 +123,8 @@ function mot(x, y, texte, taille, couleur, plus = '') {
 const HALO = 'stroke="#fff" stroke-width="5"';
 
 /** boutons : noms allumés ; touches : { rang de la touche du bas: lettre }. */
-function facade({ ecran, alt, boutons = [], touches = {}, potards = [], gros = false }) {
+function facade({ ecran, alt, boutons = [], touches = {}, potards = [] }) {
+  const clavier = Object.keys(touches).length > 0;   // aucune touche en jeu : le haut de la machine suffit
   const o = [rect(4, 4, 992, 616, '#1d1d1f', 40, 'stroke="#3a3a3e" stroke-width="2"')];
   o.push(rect(50, 250, 220, 50, '#161617', 16), rect(568, 160, 400, 140, '#161617', 16), rect(36, 332, 928, 256, '#111112', 16));
   o.push(rect(292, 44, 256, 256, '#0b0b0c', 18), `<image href="aide/${ecran}.png" x="300" y="52" width="240" height="240" />`);
@@ -161,15 +153,14 @@ function facade({ ecran, alt, boutons = [], touches = {}, potards = [], gros = f
   for (let i = 0; i < 16; i++) cabochon(toucheX(i), 524, touches[i]);
   for (const q of NOIRES) cabochon(48 + (q + 1) * PAS_X, 396);
   // sous le clavier : quatre touches qui chargent, quatre qui sauvent ; le groupe en jeu est en blanc
-  const groupes = !potards.length;
-  if (groupes) {
+  if (clavier) {
     [[0, T.commun.charger], [4, T.commun.sauver]].forEach(([de, nom]) => {
-      const c = gros || Object.keys(touches).some((q) => q >= de && q <= de + 3) ? '#fff' : '#6b6e77';
+      const c = Object.keys(touches).some((q) => q >= de && q <= de + 3) ? '#fff' : '#6b6e77';
       const [x0, x1] = [toucheX(de) - 22, toucheX(de + 3) + 22];
-      o.push(`<path d="M${x0} 628v12H${x1}v-12" fill="none" stroke="${c}" stroke-width="5"/>`, mot((x0 + x1) / 2, gros ? 680 : 672, nom, gros ? 38 : 32, c));
+      o.push(`<path d="M${x0} 628v12H${x1}v-12" fill="none" stroke="${c}" stroke-width="5"/>`, mot((x0 + x1) / 2, 674, nom, 34, c));
     });
   }
-  return svg(1000, groupes ? 690 : 624, alt, o.join(''), 'ai-facade');
+  return svg(1000, clavier ? 690 : 326, alt, o.join(''), clavier ? 'ai-facade' : 'ai-facade ai-coupee');
 }
 function svg(l, haut, alt, contenu, classe) {
   const boite = document.createElement('div');
@@ -179,123 +170,125 @@ function svg(l, haut, alt, contenu, classe) {
 }
 /* ---- les briques ---- */
 const lu = (texte) => h('span', { class: 'ai-lu' }, texte);
-const ecran = (nom, alt) => h('img', { class: 'ai-ecran', src: `aide/${nom}.png`, width: 240, height: 240, alt });
 const lettre = (l) => h('span', { class: 'ai-lettre', style: `--c:${BOUCLES[l]};color:${ENCRE[l]}` }, l);
+// « Garde [SAVE] appuyé » : les crochets deviennent des touches
+const phrase = (texte) => texte.split(/\[([^\]]+)\]/).map((p, i) => (i % 2 ? h('kbd', {}, p) : p)).filter(Boolean);
+const faux = (texte, classe = '') => h('span', { class: `ai-faux ${classe}` }, texte);      // un bouton de KarMAC, dessiné
 
-// une boucle (ou une place vide) ; `allume` : ce que la case vient de changer
+// une boucle (ou une case vide) ; `allume` : la case qui vient de changer
 function carte(boucle, allume = false) {
-  if (!boucle) return h('span', { class: `ai-carte ai-vide${allume ? ' ai-allume' : ''}` }, T.commun.vide, allume ? lu(`, ${T.commun.allume}`) : null);
+  if (!boucle) return h('span', { class: 'ai-carte ai-vide' }, T.commun.vide);
   const [barres, couleur] = FORMES[boucle];
   return h('span', { class: `ai-carte${allume ? ' ai-allume' : ''}`, style: `--c:${couleur}` },
     h('span', { class: 'ai-barres', 'aria-hidden': 'true' }, ...barres.map((v) => h('i', { style: `--v:${v}` }))),
-    h('b', {}, T.boucles[boucle]), allume ? lu(`, ${T.commun.allume}`) : null);
+    h('b', {}, T.boucles[boucle]));
 }
-// les quatre places ; `allumees` : les lettres qui viennent de changer
-const places = (abcd, allumees = '') => h('ul', { class: 'ai-places' }, ...[...'ABCD'].map((l, i) => h('li', {}, lettre(l), carte(abcd[i], allumees.includes(l)))));
-// la bande du bas d'une case : ce que tu entends, et A à D ; `change` : « E » pour ce que tu entends, ou une lettre
-const bande = (entend, abcd, change = '', joue = true) => h('div', { class: 'ai-bande' },
-  h('div', { class: `ai-entends${joue ? '' : ' ai-muette'}` }, h('p', {}, joue ? T.commun.entends : T.commun.prete), carte(entend, change.includes('E'))),
-  places(abcd, change));
+// les quatre cases ; `sous` : ce qui se dessine sous chacune
+const quatre = (abcd, { allumees = '', sous } = {}) => h('ul', { class: 'ai-places' },
+  ...[...'ABCD'].map((l, i) => h('li', {}, lettre(l), carte(abcd[i], allumees.includes(l)), sous?.(l) ?? null)));
+// la chanson : des lignes numérotées, à ne pas confondre avec la réserve A à D
+const ordre = (blocs) => h('ol', { class: 'ai-ordre' }, ...blocs.map(([l, n], i) => h('li', { style: `--n:${n};--c:${BOUCLES[l]}` }, h('span', { class: 'ai-rang' }, String(i + 1)), lettre(l), h('span', {}, `${T.commun.joue}${n}${T.commun.mesures}`))));
+const ABBA = [['A', 4], ['B', 4], ['B', 4], ['A', 4]];
+// les trois places : [nom ou null] ; `ouverte` : son rang ; `geste` : celle qu'on clique
+const songs = (noms, ouverte, geste = -1) => h('ol', { class: 'ai-songs' }, ...noms.map((nom, i) => h('li', { class: [i === ouverte ? 'ai-ouverte' : '', i === geste ? 'ai-geste' : '', nom ? '' : 'ai-libre'].join(' ') },
+  h('span', { class: 'ai-song' }, `SONG ${i + 1}`), h('b', {}, nom ?? T.commun.vide), i === ouverte || i === geste ? h('span', { class: 'ai-etat' }, i === ouverte ? T.commun.ouverte : T.commun.ouvrir) : null)));
+
 // le FM-1 et son écran en grand
 const dessin = (t, image, boutons, touches, potards) => h('div', { class: 'ai-dessin' },
   facade({ ecran: image, alt: t.facade, boutons, touches, potards }),
-  h('figure', {}, ecran(image, t.ecran), t.legende ? h('figcaption', {}, t.legende) : null));
-// une case numérotée : titre, sous-titre, dessin, bande (trois rangs, alignés d'une case à l'autre)
-const caseNumerotee = (n, t, milieu, bas) => h('li', { class: 'ai-case' },
-  h('header', {}, h('span', { class: 'ai-num', 'aria-hidden': 'true' }, String(n)), h('h4', {}, lu(`${T.commun.etape}${n} : `), t.titre), t.sous ? h('p', {}, t.sous) : null),
-  h('div', { class: 'ai-milieu' }, milieu ?? null),
-  h('div', { class: 'ai-bas' }, bas ?? null));
-const cases = (...liste) => h('ol', { class: 'ai-cases' }, ...liste);
-const encart = ([fort, suite]) => h('div', { class: 'ai-encart' }, h('p', {}, h('b', {}, fort)), h('p', {}, suite));
+  h('img', { class: 'ai-ecran', src: `aide/${image}.png`, width: 240, height: 240, alt: t.ecran }));
+const etape = (n, titre, boutons, contenu) => h('li', { class: 'ai-etape' }, n ? h('span', { class: 'ai-num', 'aria-hidden': 'true' }, String(n)) : null,
+  h('div', { class: 'ai-dit' }, h('p', {}, n ? lu(`${T.commun.etape}${n} : `) : null, ...phrase(titre)),
+    boutons ? h('ul', { class: 'ai-boutons' }, ...boutons.map((b) => h('li', {}, ...phrase(b)))) : null), contenu ?? null);
+// une colonne : `dessins`, un par étape (ou rien) ; une seule étape, ou des cas au choix, se passent de numéro
+const colonne = (cote, titre, etapes, dessins, numeros = etapes.length > 1) => h('section', { class: `ai-colonne ai-${cote}` }, h('h4', {}, titre),
+  h(numeros ? 'ol' : 'ul', { class: `ai-etapes${numeros ? '' : ' ai-seule'}` }, ...etapes.map((e, i) => etape(numeros && i + 1, e.titre ?? e, e.boutons, dessins[i]))));
+const deux = (t, mac, fm1) => h('div', { class: 'ai-deux' }, colonne('mac', T.commun.surMac, t.mac, mac, !t.cas && t.mac.length > 1), colonne('fm1', T.commun.surFm1, t.fm1, fm1));
+const encart = ([fort, suite]) => h('p', { class: 'ai-encart' }, h('b', {}, ...phrase(fort)), ' ', ...phrase(suite));
 
-/* ---- les huit pages ---- */
-const _ = null;   // une place vide
-const DEUX = ['couplet', 'refrain', _, _];
+/* ---- les pages ---- */
+const _ = null;   // une case vide
 
-function chanson() {
-  const boite = (nom, abcd) => h('section', { class: 'ai-chanson' }, h('h4', {}, nom), places(abcd));
-  return [
-    boite(T.chansons.noel, ['couplet', 'refrain', 'pont', 'fin']),
-    boite(T.chansons.dark, ['intro', 'montee', _, _]),
-  ];
+function chanson(t) {
+  const { noel, dark } = T.chansons;
+  return [h('div', { class: 'ai-plan' },
+    h('section', {}, h('h4', {}, t.songs), songs([noel, dark, _], 0)),
+    h('div', { class: 'ai-dedans' },
+      h('section', {}, h('h4', {}, t.boucles),
+        h('div', { class: 'ai-atelier' },
+          h('div', { class: 'ai-travail' }, h('b', {}, T.commun.taBoucle), carte('refrain'), h('p', {}, t.travail)),
+          h('div', { class: 'ai-fleches' }, h('span', { class: 'ai-aller' }, T.commun.sauver), h('span', { class: 'ai-retour' }, T.commun.charger)),
+          quatre(['couplet', 'refrain', _, _]))),
+      h('section', { class: 'ai-piste' }, h('h4', {}, t.ordre), ordre(ABBA))))];
 }
 
-function touches(t) {
-  return [
-    h('div', { class: 'ai-huit' }, facade({ ecran: 'range', alt: t.facade, boutons: ['SAVE'], gros: true, touches: Object.fromEntries([...'ABCDABCD'].map((l, i) => [i, l])) })),
-    h('div', { class: 'ai-gestes' }, ...t.gestes.map(([titre, message, a, b]) => h('section', {}, h('h4', {}, titre), h('p', { class: 'ai-message' }, message), h('p', {}, a), h('p', {}, b)))),
+function jouer(t) {
+  const bout = (signe, mot) => h('li', { class: 'ai-bout' }, h('span', { 'aria-hidden': 'true' }, signe), h('b', {}, mot));
+  const dessins = [
+    [[carte('refrain')], bout('↻', t.sansFin)],
+    [[['A', 'couplet'], ['B', 'refrain'], ['B', 'refrain'], ['A', 'couplet']], bout('■', t.stop)],
+    [[['A', 'couplet'], ['B', 'refrain'], ['B', 'refrain']], bout('↻', t.sansFin)],
   ];
+  const vues = [h('img', { class: 'ai-ecran', src: 'aide/play.png', width: 240, height: 240, alt: t.modes[0].ecran }),
+    h('img', { class: 'ai-ecran', src: 'aide/play-chanson.png', width: 240, height: 240, alt: t.modes[1].ecran }),
+    facade({ ecran: 'chaine', alt: t.modes[2].facade, boutons: ['SAVE'], touches: { 0: 'A', 1: 'B' } })];
+  return [h('ul', { class: 'ai-modes' }, ...t.modes.map((m, i) => h('li', {},
+    h('header', {}, h('h4', {}, m.nom), h('span', { class: 'ai-mode' }, m.mode)),
+    h('ol', { class: `ai-ruban${i === 2 ? ' ai-passage' : ''}` }, ...dessins[i][0].map((b) => h('li', {}, ...(Array.isArray(b) ? [lettre(b[0]), carte(b[1])] : [b]))), dessins[i][1]),
+    h('p', { class: 'ai-fait' }, ...phrase(m.dit)),
+    h('div', { class: 'ai-ou' }, h('h5', {}, T.commun.surMac), m.bouton ? faux(m.bouton, 'ai-geste') : h('p', {}, t.pasDeBouton)),
+    h('div', { class: 'ai-ou' }, h('h5', {}, T.commun.surFm1), h('p', {}, ...phrase(m.geste))),
+    vues[i])))];
 }
 
+const sousCase = (visee) => (l) => (l === visee ? faux(T.commun.sauverIci, 'ai-geste') : null);
 function deuxieme(t) {
-  const [un, deux, trois] = t.cases;
-  return [cases(
-    caseNumerotee(1, un, dessin(un, 'range', ['SAVE'], { 4: 'A' }), bande('couplet', ['couplet', _, _, _], 'A')),
-    caseNumerotee(2, deux, _, bande('refrain', ['couplet', _, _, _], 'E')),
-    caseNumerotee(3, trois, dessin(trois, 'range-b', ['SAVE'], { 5: 'B' }), bande('refrain', DEUX, 'B')))];
-}
-
-function revenir(t) {
-  const [un, deux, trois] = t.cases;
-  return [cases(
-    caseNumerotee(1, un, dessin(un, 'range-b', ['SAVE'], { 5: 'B' }), bande('refrain', DEUX, 'B')),
-    caseNumerotee(2, deux, dessin(deux, 'charge', ['SAVE'], { 0: 'A' }), bande('couplet', DEUX, 'E', false)),
-    caseNumerotee(3, trois, dessin(trois, 'play', ['PLAY'], {}), bande('couplet', DEUX)))];
+  return [deux(t,
+    [quatre(['couplet', _, _, _], { sous: sousCase('A') }), _, quatre(['couplet', 'refrain', _, _], { sous: sousCase('B') })],
+    [dessin(t.fm1[0], 'sauve-a', ['SAVE'], { 4: 'A' }), _, dessin(t.fm1[2], 'sauve-b', ['SAVE'], { 5: 'B' })])];
 }
 
 function enchainer(t) {
-  const [un, deux, trois] = t.cases;
-  const suite = h('ol', { class: 'ai-tour' },
-    ...['couplet', 'refrain', 'refrain', 'couplet', 'refrain'].map((b) => h('li', {}, carte(b))),
-    h('li', { class: 'ai-points' }, T.commun.suite));
-  return [cases(
-    caseNumerotee(1, un, dessin(un, 'play', ['PLAY'], {}), bande('couplet', DEUX)),
-    caseNumerotee(2, deux, dessin(deux, 'chaine', ['SAVE'], { 0: 'A', 1: 'B' })),
-    caseNumerotee(3, trois, suite))];
+  const ajouter = h('p', { class: 'ai-ajouter' }, T.commun.ajouter, ...[...'ABCD'].map((l) => h('span', { class: `ai-lettre${l < 'C' ? ' ai-geste' : ' ai-eteinte'}`, style: `--c:${BOUCLES[l]};color:${ENCRE[l]}` }, l)));
+  return [deux(t,
+    [h('div', { class: 'ai-ordonner' }, ajouter, ordre(ABBA)), faux(T.jouer.modes[1].bouton, 'ai-geste'), songs([T.chansons.noel, T.chansons.dark, _], 0)],
+    [dessin(t.fm1[0], 'ordre', ['HOME', 'SAVE'], {}, ['KNOB 1', 'KNOB 2', 'KNOB 3', 'KNOB 4']), dessin(t.fm1[1], 'song-mode', ['OCT-', 'PLAY'], {}), dessin(t.fm1[2], 'songs-sauve', ['HOME', 'SAVE'], {}, ['KNOB 1', 'KNOB 4'])])];
 }
 
-function songs(t) {
-  const [un, deux, trois] = t.cases;
-  return [cases(
-    caseNumerotee(1, un, dessin(un, 'songs', ['SAVE'], {}, ['KNOB 1'])),
-    caseNumerotee(2, deux, dessin(deux, 'song-gardee', [], {}, ['KNOB 4'])),
-    caseNumerotee(3, trois, dessin(trois, 'song-reprise', [], {}, ['KNOB 3'])))];
-}
-
-function autre(t) {
+function changer(t) {
   const { noel, dark } = T.chansons;
-  const etat = (n, abcd, mac, { macAllume = '', fmAllume = '' } = {}) => {
-    const c = t.cases[n];
-    return caseNumerotee(n + 1, c,
-      h('p', { class: 'ai-faux-bouton' }, lu(T.commun.bouton), c.bouton),
-      h('div', { class: 'ai-machines' },
-        h('section', {}, h('h5', {}, T.commun.dansFm1), places(abcd, fmAllume)),
-        h('section', {}, h('h5', {}, T.commun.surMac), h('ul', { class: 'ai-mac' },
-          ...mac.map((m) => h('li', { class: m === macAllume ? 'ai-allume' : '' }, m, m === macAllume ? lu(`, ${T.commun.allume}`) : null))))));
-  };
-  const quatre = ['couplet', 'refrain', 'pont', 'fin'];
-  return [cases(
-    etat(0, quatre, [noel], { macAllume: noel }),
-    etat(1, [_, _, _, _], [noel], { fmAllume: 'ABCD' }),
-    etat(2, quatre, [noel, dark], { fmAllume: 'ABCD' }))];
+  return [deux(t,
+    [faux('Chanson', 'ai-geste'), songs([noel, dark, _], 0, 1)],
+    [dessin(t.fm1[0], 'songs', ['HOME', 'SAVE'], {}), dessin(t.fm1[1], 'songs-sauve', [], {}, ['KNOB 1', 'KNOB 4']), dessin(t.fm1[2], 'songs-charge', [], {}, ['KNOB 1', 'KNOB 3'])])];
 }
 
-function messages(t) {
-  return [h('dl', { class: 'ai-messages' }, ...t.messages.map(([message, sens, faire]) => h('div', {},
-    h('dt', {}, message), h('dd', {}, h('b', {}, sens), h('span', {}, faire)))))];
+function mettre(t) {
+  const { noel, dark } = T.chansons;
+  const ligne = (nom, vise, dedans) => h('li', {}, h('b', {}, nom), h('span', {}, T.commun.mettre), ...[1, 2, 3].map((n) => faux(String(n), n === vise ? 'ai-geste' : n === dedans ? 'ai-plein' : '')));
+  return [deux(t,
+    [_, h('div', { class: 'ai-envoi' }, h('ul', { class: 'ai-liste' }, ligne(noel, 0, 1), ligne(dark, 2)), songs([noel, dark, _], 0))],
+    [dessin(t.fm1[0], 'songs', ['HOME', 'SAVE'], {})])];
+}
+
+function avant(t) {
+  return [deux(t,
+    [_, faux('Sauvegardes', 'ai-geste'), faux('Garder une version', 'ai-geste')],
+    [dessin(t.fm1[0], 'charge-a', ['SAVE'], { 0: 'A' }), dessin(t.fm1[1], 'play', ['PLAY'], {})])];
 }
 
 // la clé sert au lien de « Chanson » (data-fiche) et au menu Aide du Mac (aide:<clé>)
 const FICHES = [
   ['chanson', chanson],
-  ['touches', touches],
+  ['jouer', jouer],
   ['deuxieme', deuxieme],
-  ['revenir', revenir],
   ['enchainer', enchainer],
-  ['songs', songs],
-  ['autre', autre],
-  ['ecran', messages],
+  ['changer', changer],
+  ['mettre', mettre],
+  ['avant', avant],
 ];
+// les pages d'avant, encore nommées par un lien ou un menu plus ancien
+const ANCIENNES = { touches: 'deuxieme', revenir: 'avant', songs: 'chanson', autre: 'changer', ecran: 'chanson' };
+const rangDe = (cle) => Math.max(0, FICHES.findIndex(([c]) => c === (ANCIENNES[cle] ?? cle)));
 
 export function monter(racine, ctx) {
   feuille(new URL('./aide.css', import.meta.url));
@@ -316,7 +309,7 @@ export function monter(racine, ctx) {
     if (construites) return;
     construites = true;
     FICHES.forEach(([cle, faire], i) => panneaux[i].append(
-      h('header', { class: 'ai-tete' }, h('h3', {}, T[cle].titre), h('p', {}, T[cle].sous)), ...faire(T[cle]), encart(T[cle].fin)));
+      h('header', { class: 'ai-tete' }, h('h3', {}, T[cle].titre), T[cle].sous ? h('p', {}, T[cle].sous) : null), ...faire(T[cle]), encart(T[cle].fin)));
   }
   function choisir(i, focus = false) {
     construire();
@@ -355,7 +348,7 @@ export function monter(racine, ctx) {
     const b = e.target.closest?.(`[popovertarget="${ID}"][popovertargetaction="show"]`);
     if (!b) return;
     retour = b;
-    choisir(Math.max(0, FICHES.findIndex(([cle]) => cle === (b.dataset.fiche ?? 'chanson'))));
+    choisir(rangDe(b.dataset.fiche ?? 'chanson'));
   });
   // Ouverte par-dessus « Chanson », le navigateur ne rend pas le focus lui-même, et WebKit n'en donne pas à un bouton
   // cliqué : si le focus était dans l'aide à la fermeture, on le rend à ce qui l'a ouverte.
@@ -366,7 +359,7 @@ export function monter(racine, ctx) {
 
   function ouvrir(cle) {
     if (document.querySelector('dialog:modal')) return;            // une question attend sa réponse
-    if (cle) choisir(Math.max(0, FICHES.findIndex(([c]) => c === cle)));
+    if (cle) choisir(rangDe(cle));
     else choisir(rang);
     if (boite.matches(':popover-open')) { onglets[rang].focus(); return; }
     retour = document.activeElement;

@@ -13,7 +13,7 @@
   .ai-fenetre p { text-wrap: pretty; }
   .ai-fenetre > header { display: flex; align-items: baseline; gap: 0.75rem; }
   .ai-fenetre > header h2 { margin: 0; font-size: 1rem; }
-  .ai-fenetre > header p { color: var(--fg3); }
+  .ai-fenetre > header p { color: #ffb27a; font-weight: 600; }
   .ai-fermer { margin-inline-start: auto; align-self: center; font-size: 1.125rem; }
 
   .ai-corps { flex: 1; display: grid; grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0.75rem; min-block-size: 0; }
@@ -23,107 +23,137 @@
   .ai-onglet[aria-selected="true"] { background: var(--s2); color: var(--fg); border-inline-start-color: #ff7a1a; }
   .ai-fenetre :is(.ai-onglet, .ai-fiche):focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
   .ai-panneaux { display: grid; grid-template-rows: minmax(0, 1fr); min-block-size: 0; min-inline-size: 0; }
-  .ai-fiche { overflow-y: auto; overscroll-behavior: contain; min-block-size: 0; padding: 0 0.5rem 0.5rem 0.25rem; container: fiche / inline-size; }
+  .ai-fiche { overflow-y: auto; overscroll-behavior: contain; min-block-size: 0; padding: 0 0.5rem 0 0.25rem; container: fiche / inline-size; }
   .ai-fiche:not([hidden]) { display: flex; flex-direction: column; gap: 0.625rem; }
-  /* une colonne de lecture, comme une affiche ; les cases passent côte à côte quand la place y est */
-  .ai-fiche > * { flex: none; box-sizing: border-box; inline-size: min(100%, 62.5rem); margin-inline: auto; }
+  .ai-fiche > * { flex: none; box-sizing: border-box; inline-size: 100%; }
 
   .ai-fiche h3 { font: 700 1.75rem / 1.2 var(--texte); color: var(--fg); text-transform: none; }
   .ai-fiche h4 { font: 700 1.25rem / 1.25 var(--texte); color: var(--fg); text-transform: none; }
-  .ai-fiche h5 { font: 700 0.9375rem / 1.3 var(--texte); color: var(--fg); text-transform: none; }
   .ai-fenetre b { color: var(--fg); }
-  .ai-tete p { color: var(--fg2); font-size: 1.0625rem; }
+  .ai-tete p { color: var(--fg2); font-size: 1.125rem; }
   .ai-lu { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ai-fiche kbd { display: inline-block; padding: 0 0.4375rem; background: #2a2a2d; color: #fff; border: 1px solid #6b6e77; border-block-end-width: 3px; border-radius: 0.375rem; font: 700 0.9375em / 1.35 var(--texte); white-space: nowrap; }
 
-  /* les cases numérotées */
-  .ai-fenetre .ai-cases { display: flex; flex-direction: column; gap: 0.625rem; }
-  .ai-case { container: case / inline-size; display: flex; flex-direction: column; gap: 0.75rem; min-inline-size: 0; padding: 0.75rem; background: var(--s2); border-radius: 0.75rem; }
-  .ai-case > header { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; column-gap: 0.625rem; }
-  .ai-case > header > :not(.ai-num) { grid-column: 2; }
-  .ai-case > header > p { color: var(--fg3); font-size: 1rem; }
-  .ai-num { grid-row: span 2; align-self: start; display: grid; place-content: center; inline-size: 2.25rem; aspect-ratio: 1; border-radius: 50%; background: #ff7a1a; color: #fff; font-size: 1.375rem; font-weight: 700; box-shadow: 0 0 0 3px #fff; margin: 3px; }
-  .ai-milieu, .ai-bas { min-inline-size: 0; }
-  .ai-milieu:empty, .ai-bas:empty { display: none; }
-
-  .ai-dessin { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
-  .ai-facade { display: block; inline-size: 100%; max-inline-size: 34rem; block-size: auto; }
-  .ai-facade text { font-family: var(--texte); }
-  .ai-dessin figure { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; }
-  .ai-dessin figcaption { color: #ff7a1a; font-weight: 700; font-size: 1.0625rem; }
-  /* à leur taille exacte : réduits, les A de la machine se lisent comme des R */
-  .ai-ecran { box-sizing: content-box; inline-size: 240px; block-size: auto; aspect-ratio: 1; flex: none; image-rendering: pixelated; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; }
-
-  /* la bande : ce que tu entends, puis A B C D */
-  .ai-bande { display: grid; gap: 0.625rem; }
-  .ai-entends { display: flex; flex-direction: column; gap: 0.25rem; min-inline-size: 0; }
-  .ai-entends > p { font-weight: 700; color: var(--fg); }
-  .ai-entends.ai-muette > p { color: #ff7a1a; }
-  .ai-fenetre .ai-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.625rem; }
-  .ai-places li { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
-  .ai-lettre { align-self: start; inline-size: 1.75rem; border-radius: 0.3125rem; background: var(--c); font-weight: 700; text-align: center; }
-  .ai-carte { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.125rem; box-sizing: border-box; block-size: 5.25rem; min-inline-size: 0; padding: 0.375rem 0.5rem 0.25rem; background: #0d0e10; border: 2px solid var(--c); border-radius: 0.625rem; }
+  /* les briques communes : une lettre, une boucle, un bouton de KarMAC dessiné */
+  .ai-lettre { box-sizing: border-box; flex: none; align-self: start; inline-size: 1.75rem; border-radius: 0.3125rem; background: var(--c); font-weight: 700; text-align: center; }
+  .ai-carte { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.125rem; box-sizing: border-box; block-size: 4.75rem; min-inline-size: 0; padding: 0.375rem 0.5rem 0.25rem; background: #0d0e10; border: 2px solid var(--c); border-radius: 0.625rem; }
   .ai-carte b { color: var(--c); font-size: 0.875rem; line-height: 1.2; }
   .ai-barres { flex: 1; align-self: stretch; display: flex; align-items: flex-end; gap: 6%; min-block-size: 0; }
   .ai-barres i { flex: 1; block-size: calc(var(--v) * 100% / 6); border-radius: 2px; background: var(--c); }
   .ai-vide { justify-content: center; background: transparent; border: 2px dashed #5a5d66; color: #8b8e98; }
-  .ai-fenetre .ai-allume { border: 2px solid #fff; box-shadow: 0 0 0 3px #fff; }
-  .ai-bande { padding: 3px; }
+  .ai-fenetre .ai-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+  .ai-places li { display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+  .ai-faux { display: inline-block; box-sizing: border-box; padding: 0.3125rem 0.75rem; background: #1c1d21; color: var(--fg); border: 1px solid #5a5d66; border-radius: 0.375rem; font-weight: 600; text-align: center; white-space: nowrap; }
+  .ai-fenetre .ai-geste { background: #ff7a1a; color: #17181b; border-color: #fff; outline: 2px solid #fff; }
+  .ai-fenetre .ai-plein { background: #fff; color: #17181b; }
+  .ai-places .ai-faux { padding-inline: 0.25rem; font-size: 0.875rem; }
 
-  .ai-fenetre .ai-tour { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.625rem; }
-  .ai-tour li { display: grid; min-inline-size: 0; }
-  .ai-tour .ai-points { place-content: center; font-size: 2rem; font-weight: 700; color: var(--fg3); }
+  /* l'ordre : des blocs larges comme ce qu'ils durent */
+  .ai-fenetre .ai-ordre { display: flex; gap: 0.375rem; }
+  .ai-rang { display: grid; place-content: center; inline-size: 1.5rem; aspect-ratio: 1; border: 2px solid var(--fg); border-radius: 50%; color: var(--fg); font-size: 0.875rem; font-weight: 700; line-height: 1; }
+  .ai-ordre .ai-lettre { align-self: center; }
+  .ai-ordre li { flex: var(--n) 1 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-inline-size: 0; padding: 0.5rem; background: #0d0e10; border-block-start: 0.25rem solid var(--c); border-radius: 0.375rem; color: var(--fg); }
 
-  /* « une chanson » */
-  .ai-chanson { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.875rem 1rem 1rem; background: var(--s2); border: 2px solid #4a4d55; border-radius: 0.875rem; }
-  .ai-chanson > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
-  .ai-chanson > header h4 { font-size: 1.625rem; }
-  .ai-chanson > header p { color: var(--fg3); font-size: 1.0625rem; }
-  .ai-chanson .ai-places { padding: 3px; gap: 1rem; }
-  .ai-chanson .ai-carte { block-size: 8rem; }
-  .ai-chanson .ai-carte b { font-size: 1.0625rem; }
+  /* les trois places du FM-1 */
+  .ai-fenetre .ai-songs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+  .ai-songs li { display: grid; align-content: start; gap: 0.125rem; min-inline-size: 0; padding: 0.625rem 0.75rem; background: #0d0e10; border: 2px solid #5a5d66; border-radius: 0.625rem; }
+  .ai-songs .ai-song { color: var(--fg3); font-weight: 700; }
+  .ai-songs b { overflow-wrap: anywhere; }
+  .ai-songs .ai-libre { border-style: dashed; background: transparent; }
+  .ai-songs .ai-libre b { color: #8b8e98; font-weight: 400; }
+  .ai-songs .ai-ouverte { border-color: #fff; }
+  .ai-songs .ai-etat { justify-self: start; padding: 0 0.5rem; background: #fff; color: #17181b; border-radius: 1rem; font-size: 0.875rem; font-weight: 700; }
+  .ai-songs .ai-geste :is(b, .ai-song) { color: #17181b; }
 
-  /* « une autre chanson » */
-  .ai-fenetre .ai-faux-bouton { box-sizing: border-box; inline-size: min(100%, 20rem); padding: 0.625rem 1rem; background: #ff7a1a; color: #17181b; border-radius: 0.5rem; font-size: 1.0625rem; font-weight: 700; text-align: center; }
-  .ai-machines { display: grid; gap: 0.75rem; }
-  .ai-machines section { display: flex; flex-direction: column; gap: 0.5rem; min-inline-size: 0; }
-  .ai-machines .ai-places { padding: 3px; }
-  .ai-fenetre .ai-mac { display: flex; flex-direction: column; gap: 0.5rem; padding: 3px; }
-  .ai-mac li { padding: 0.625rem 0.875rem; background: #0d0e10; color: var(--fg); border: 2px solid #5a5d66; border-radius: 0.625rem; font-weight: 700; }
+  /* page 1 : les trois places, puis ce que contient celle qui est ouverte */
+  .ai-plan { display: flex; flex-direction: column; }
+  .ai-plan section { display: flex; flex-direction: column; gap: 0.5rem; }
+  .ai-plan .ai-songs { gap: 1rem; }
+  .ai-plan .ai-songs li { position: relative; padding: 0.75rem 1rem; }
+  .ai-plan .ai-songs b { font-size: 1.25rem; }
+  .ai-plan .ai-ouverte::after { content: ''; position: absolute; inset-block-start: 100%; inset-inline-start: 50%; block-size: 1.25rem; border-inline-start: 2px solid #fff; }
+  .ai-dedans { display: flex; flex-direction: column; gap: 1.25rem; margin-block-start: 1.25rem; padding: 1rem; background: var(--s2); border: 2px solid #fff; border-radius: 0.875rem; }
+  .ai-atelier { display: grid; grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 4fr); align-items: center; gap: 1rem; }
+  .ai-travail { display: flex; flex-direction: column; gap: 0.375rem; padding: 0.75rem; background: #2b2520; border: 2px solid #ff7a1a; border-radius: 0.75rem; }
+  .ai-travail > b { font-size: 1.125rem; }
+  .ai-fenetre .ai-travail p { color: #ffb27a; font-size: 0.9375rem; font-weight: 600; }
+  .ai-fleches { display: flex; flex-direction: column; gap: 0.75rem; color: var(--fg); font-weight: 700; }
+  .ai-aller::after { content: ' →'; }
+  .ai-retour::before { content: '← '; }
+  .ai-plan .ai-carte { block-size: 6rem; }
+  .ai-plan .ai-piste { padding: 0.75rem; background: #08080a; border-radius: 0.75rem; }
+  .ai-plan .ai-piste .ai-ordre li { background: color-mix(in srgb, var(--c) 28%, #0d0e10); font-size: 1.0625rem; }
 
-  /* « huit touches » */
-  .ai-huit { padding: 0.75rem; background: var(--s2); border-radius: 0.75rem; }
-  .ai-huit .ai-facade { max-inline-size: 38rem; margin-inline: auto; }
-  .ai-gestes { display: grid; gap: 0.625rem; }
-  .ai-gestes section { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.75rem; min-inline-size: 0; padding: 0.75rem 1rem; background: var(--s2); border-radius: 0.75rem; }
-  .ai-gestes p:not(.ai-message) { grid-column: 1 / -1; }
-  .ai-fenetre .ai-message { padding: 0.25rem 0.75rem; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; color: #fff; font: 700 1rem / 1.3 ui-monospace, Menlo, monospace; }
+  /* page 2 : les trois façons de jouer, côte à côte et alignées */
+  .ai-fenetre .ai-modes { display: grid; gap: 0.75rem; }
+  .ai-modes > li { display: grid; gap: 0.75rem; min-inline-size: 0; padding: 0.875rem 1rem 1rem; background: var(--s2); border-radius: 0.875rem; }
+  .ai-modes header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+  .ai-modes h4 { font-size: 1.375rem; }
+  .ai-mode { padding: 0.125rem 0.625rem; background: #000; color: #fff; border: 2px solid #4a4d55; border-radius: 0.5rem; font: 700 0.9375rem / 1.3 ui-monospace, Menlo, monospace; }
+  .ai-fenetre .ai-ruban { display: flex; align-items: end; gap: 0.375rem; }
+  .ai-ruban > li { flex: 1; display: flex; flex-direction: column; gap: 0.375rem; min-inline-size: 0; }
+  .ai-ruban .ai-carte { padding-inline: 0; }
+  .ai-ruban .ai-barres { margin-inline: 0.25rem; }
+  .ai-ruban .ai-carte b { font-size: 0.8125rem; }
+  .ai-ruban .ai-bout { flex: none; align-items: center; justify-content: center; gap: 0; block-size: 4.75rem; inline-size: 3.5rem; color: var(--fg); font-weight: 700; font-size: 0.875rem; line-height: 1.2; }
+  .ai-bout span { font-size: 1.75rem; }
+  .ai-passage .ai-carte { border-style: dashed; }
+  .ai-fenetre .ai-fait { color: var(--fg); font-size: 1.125rem; font-weight: 600; }
+  .ai-ou { display: flex; flex-direction: column; align-items: start; gap: 0.375rem; }
+  .ai-fiche h5 { font: 700 0.9375rem / 1.3 var(--texte); color: var(--fg3); text-transform: none; }
+  .ai-modes .ai-ecran { justify-self: center; }
 
-  /* « l'écran dit » */
-  .ai-fenetre .ai-messages { display: grid; gap: 0.625rem; }
-  .ai-messages > div { display: flex; align-items: center; gap: 1rem; min-inline-size: 0; padding: 0.75rem 1rem; background: var(--s2); border-radius: 0.75rem; }
-  .ai-messages dt { flex: none; box-sizing: border-box; inline-size: 10rem; padding: 0.625rem 0.25rem; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; color: #fff; font: 700 1.125rem / 1.3 ui-monospace, Menlo, monospace; text-align: center; }
-  .ai-messages dd { display: flex; flex-direction: column; gap: 0.125rem; min-inline-size: 0; font-size: 1rem; }
+  /* les autres pages : deux colonnes, trois étapes au plus */
+  .ai-deux { display: grid; gap: 0.75rem; }
+  .ai-colonne { display: flex; flex-direction: column; gap: 0.75rem; min-inline-size: 0; padding: 0.875rem 1rem 1rem; background: var(--s2); border-radius: 0.875rem; }
+  .ai-colonne > h4 { font-size: 1.375rem; }
+  .ai-fenetre .ai-etapes { display: flex; flex-direction: column; gap: 1.125rem; }
+  .ai-etape { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem 0.75rem; }
+  .ai-etape > :not(.ai-num) { grid-column: 2; }
+  .ai-num { grid-area: 1 / 1; display: grid; place-content: center; inline-size: 2rem; block-size: 2rem; border-radius: 50%; background: #fff; color: #17181b; font-size: 1.125rem; font-weight: 700; }
+  .ai-seule .ai-etape { grid-template-columns: minmax(0, 1fr); }
+  .ai-seule .ai-etape > * { grid-column: 1; }
+  .ai-dit { align-self: center; font-size: 1.125rem; color: var(--fg); }
+  .ai-fenetre .ai-boutons { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 0.25rem 1rem; margin-block-start: 0.375rem; color: var(--fg2); font-size: 0.9375rem; }
+  .ai-etape > .ai-faux { justify-self: start; font-size: 1.0625rem; }
 
-  /* un seul encart, à la fin */
-  .ai-encart { padding: 0.75rem 1rem; background: #2b2520; border-radius: 0.75rem; color: var(--fg); font-size: 1.0625rem; }
+  /* la phrase et la machine à gauche, l'écran à droite sur toute la hauteur */
+  .ai-colonne { container: colonne / inline-size; }
+  .ai-dessin { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+  .ai-facade { display: block; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: 22rem; block-size: auto; }
+  .ai-dessin .ai-facade { flex: 1 1 14rem; }
+  @container colonne (min-width: 34rem) {
+    .ai-fm1 .ai-etape { grid-template-columns: auto minmax(0, 24rem) auto; justify-content: start; grid-template-rows: auto minmax(0, 1fr); }
+    .ai-fm1 .ai-seule .ai-etape { grid-template-columns: minmax(0, 24rem) auto; }
+    .ai-fm1 .ai-dessin { display: contents; }
+    .ai-fm1 .ai-facade { grid-column: 2; grid-row: 2; align-self: start; }
+    .ai-fm1 .ai-dit:last-child { grid-column: 2 / -1; }
+    .ai-fm1 .ai-seule .ai-facade { grid-column: 1; }
+    .ai-fm1 .ai-ecran { grid-column: -2; grid-row: 1 / span 2; }
+  }
+  .ai-facade text { font-family: var(--texte); }
+  .ai-coupee { mask-image: linear-gradient(#000 88%, transparent); }
+  /* à leur taille exacte : réduits, les A de la machine se lisent comme des R */
+  .ai-ecran { box-sizing: content-box; inline-size: 240px; block-size: auto; aspect-ratio: 1; flex: none; image-rendering: pixelated; background: #000; border: 2px solid #4a4d55; border-radius: 0.5rem; }
+
+  .ai-ordonner, .ai-envoi { display: flex; flex-direction: column; gap: 0.75rem; }
+  .ai-fenetre :is(.ai-ajouter, .ai-plusmoins) { display: flex; align-items: center; gap: 0.625rem; color: var(--fg); font-weight: 600; }
+  .ai-ajouter .ai-lettre { inline-size: 2.25rem; padding-block: 0.1875rem; border: 1px solid transparent; }
+  .ai-ajouter .ai-geste { background: var(--c); }
+  .ai-ajouter .ai-eteinte { opacity: 0.35; }
+  .ai-plusmoins .ai-lettre { align-self: center; }
+  .ai-fenetre .ai-liste { display: flex; flex-direction: column; gap: 0.5rem; }
+  .ai-liste li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: #0d0e10; border-radius: 0.5rem; color: var(--fg2); }
+  .ai-liste b { flex: 1 0 100%; font-size: 1.0625rem; }   /* le nom sur sa ligne : les trois numéros restent ensemble */
+
+  /* un seul encart, à la fin, toujours en vue */
+  .ai-fenetre .ai-encart { position: sticky; inset-block-end: 0; box-shadow: 0 -0.375rem 0 0.25rem var(--s1); padding: 0.75rem 1rem; background: #2b2520; border-radius: 0.75rem; color: var(--fg); font-size: 1.125rem; }
   .ai-fenetre .ai-encart b { color: #ffb27a; }
 
-  /* case large (une seule colonne) : la façade et l'écran côte à côte, ce que tu entends à gauche de A à D */
-  @container case (min-width: 44rem) {
-    .ai-dessin { flex-direction: row; justify-content: space-evenly; }
-    .ai-facade { flex: 1; min-inline-size: 0; }
-    .ai-bande { grid-template-columns: minmax(0, 1.6fr) minmax(0, 4fr); align-items: end; gap: 1.5rem; }
-    .ai-tour { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    .ai-machines { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1.5rem; }
-  }
-
-  /* fenêtre large : les trois cases côte à côte, leurs dessins et leurs bandes alignés */
-  @container fiche (min-width: 62rem) {
-    .ai-fiche > :is(.ai-cases, .ai-messages) { inline-size: 100%; }
-    .ai-fenetre .ai-cases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto; row-gap: 0; }
-    .ai-case { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0.75rem; }
-    .ai-milieu:empty, .ai-bas:empty { display: block; }
-    .ai-fenetre .ai-messages, .ai-gestes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ai-fiche > .ai-gestes { inline-size: 100%; }
+  /* fenêtre large : le Mac et le FM-1 côte à côte */
+  @container fiche (min-width: 60rem) {
+    .ai-fenetre .ai-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(6, auto); row-gap: 0; }
+    .ai-modes > li { grid-row: span 6; grid-template-rows: subgrid; align-content: start; row-gap: 0.75rem; }
+    .ai-deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; }
   }
 }

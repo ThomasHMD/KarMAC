@@ -1,9 +1,9 @@
 // La télécommande : quelques ordres fixes donnés à l'appli ouverte depuis une commande (`FM-1 --pilote lecture`), sans
 // toucher à la souris ni au clavier.
 // Chaque ordre fait ce que fait son bouton, rien de plus, et s'annule de même (⌘Z) ; aucun n'écrit dans la mémoire permanente du FM-1.
-// `prise` et `finprise` : le bouton « Ce que je joue » (un WAV dans ~/Music/FM-1/Enregistrements) ; `pistes` : « Piste par
-// piste », qui part et continue tout seul.
-export const ORDRES = ['etat', 'lecture', 'arret', 'random', 'annuler', 'prise', 'finprise', 'pistes'];
+// `prise` et `finprise` : le bouton « Ce que je joue » (un WAV dans ~/Music/FM-1/Enregistrements) ; `enregistrer-pistes` :
+// « Piste par piste », deux minutes de son environ. `finprise` arrête l'un comme l'autre.
+export const ORDRES = ['etat', 'lecture', 'arret', 'random', 'annuler', 'prise', 'finprise', 'enregistrer-pistes'];
 
 export function creerPilote(ctx) {
   const { karma, miroir } = ctx;
@@ -24,7 +24,8 @@ export function creerPilote(ctx) {
     if (ordre === 'annuler') await ctx.histoire.annuler();
     if (ordre === 'prise' && !wav?.mode) await ctx.pont.appeler('wav.direct', { noms: [0, 1, 2].map((i) => karma.nomSon(i)) });
     if (ordre === 'finprise' && wav?.mode === 'direct') await ctx.pont.appeler('wav.arreter');
-    if (ordre === 'pistes' && !wav?.mode) ctx.pisteParPiste();
+    if (ordre === 'finprise') ctx.arreterSerie?.();
+    if (ordre === 'enregistrer-pistes' && !wav?.mode) ctx.pisteParPiste();
     if (ordre === 'random') {
       if (![1, 2, 3, 4].includes(piste)) throw new Error('piste : 1 à 4');
       await ctx.hasard.tirer(piste - 1);

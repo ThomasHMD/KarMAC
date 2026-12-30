@@ -940,7 +940,7 @@ func icone(_ dossier: String) {
 
 // MARK: - Télécommande
 
-/// `FM-1 --pilote <etat|lecture|arret|random|annuler|prise|finprise|pistes> [piste]` parle à l'appli ouverte par notification entre programmes :
+/// `FM-1 --pilote <etat|lecture|arret|random|annuler|prise|finprise|enregistrer-pistes> [piste]` parle à l'appli ouverte par notification entre programmes :
 /// rien à l'écran, et le port MIDI reste à elle seule. Les ordres permis sont dans ihm/pilote.js.
 enum Pilote {
     static let demande = Notification.Name(uidFm1 + ".pilote"), reponse = Notification.Name(uidFm1 + ".pilote.reponse")

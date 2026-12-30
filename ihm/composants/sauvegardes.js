@@ -192,10 +192,10 @@ export function monter(racine, ctx) {
 
   /* ---- sauvegarder ---- */
   // Un fichier n'est gardé, et annoncé, que complet : contrôlé avant l'écriture et relu après.
-  async function ecrire(nom, contenu) {
+  async function ecrire(nom, contenu, options = {}) {
     const s = { ...contenu, fm1: { ...contenu.fm1, syncOrigine: tempo?.syncOrigine ?? null } };
     verifierSauvegarde(s);
-    const r = await appeler('fichiers.ecrire', { nom: `${nom}.json`, contenu: s });
+    const r = await appeler('fichiers.ecrire', { nom: `${nom}.json`, contenu: s, ...options });
     try { verifierSauvegarde(await appeler('fichiers.lire', { nom: r.nom })); } catch (e) {
       await appeler('fichiers.corbeille', { nom: r.nom }).catch(() => {});
       throw e;
@@ -212,10 +212,11 @@ export function monter(racine, ctx) {
 
   // L'état d'avant une boucle ou une chanson chargée, une boucle écrite ou une page blanche, rangé comme « Avant restauration ».
   // `pour` : ce que l'appli dit écrire ; il retrouve ce fichier si l'écriture est coupée (voir interrompue).
-  async function garderAvant(titre, pour) {
-    const nom = `${titre} ${horodatage()}`.replace(/[/\\:]/g, '-').slice(0, 96);
+  // `unique` : la même copie, refaite à chaque fois (passer d'une chanson à l'autre, chacune gardée dans sa place).
+  async function garderAvant(titre, pour, { unique = false } = {}) {
+    const nom = (unique ? titre : `${titre} ${horodatage()}`).replace(/[/\\:]/g, '-').slice(0, 96);
     const s = await karma.sauvegardeComplete(undefined, { nom });
-    await ecrire(nom, { ...s, fm1: { ...s.fm1, avantRestauration: true, pour } });
+    await ecrire(nom, { ...s, fm1: { ...s.fm1, avantRestauration: true, pour } }, unique ? { remplacer: true, sansCorbeille: true } : {});
     directe.noter(s.objects);
     relire().catch(() => {});
   }
@@ -358,6 +359,7 @@ export function monter(racine, ctx) {
         }
         // SYNC refusé : la restauration, elle, est faite ; le dire en dernier.
         const refus = reglages ? await appeler('tempo.reposer').then(() => null, (e) => e) : null;
+        if (reglages) await karma.relireGlobaux();        // posé par l'appli, hors de l'écran : SYNC s'y lirait encore comme avant
         const echantillons = r.ignores.length ? ` Non écrits : ${r.ignores.map((id) => nomObjet(id)).join(', ')}.` : '';
         ctx.dire(`Restauré : ${r.ecrits.map((id) => nomObjet(id)).join(', ')}.${echantillons}`, 'ok');
         ouvert = null;

@@ -12,7 +12,7 @@ const NS = 'http://www.w3.org/2000/svg';
 
 const enMesures = (n) => (n === 1 ? '1 mesure' : `${n} mesures`);
 // « 1 tour » seul ne dit pas sa longueur : `tours` est celle de la boucle (resumer), inconnue si elle est vide.
-export const dureeDite = (mesures, tours) => (mesures ? enMesures(mesures) : tours ? `1 tour · ${enMesures(tours)}` : '1 tour');
+export const dureeDite = (mesures, tours) => (mesures ? `joue ${enMesures(mesures)}` : tours ? `joue 1 tour (${enMesures(tours)})` : 'joue 1 tour');
 export const minutes = (secondes) => {
   const s = Math.round(secondes);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
@@ -128,16 +128,16 @@ export function creerBande(actions) {
     const tours = vus[partie - 1]?.tours;
     const poids = mesures || tours || 1;
     const dite = dureeDite(mesures, tours);
-    const bouton = (classe, texte, nom, faire, raison) => {
+    const bouton = (classe, texte, nom, faire, raison, bulle) => {
       const b = h('button', { type: 'button', class: `btn mini ${classe}`, 'aria-label': nom, 'aria-disabled': figee || raison ? 'true' : null, onclick: faire }, texte);
-      if (raison) court(b, raison);
+      if (raison || bulle) court(b, raison || bulle);
       return b;
     };
     return h('li', { class: `ch-bloc${vide ? ' ch-bloc-vide' : ''}`, 'data-i': i, 'data-lettre': lettre, style: `flex-grow: ${poids}` },
       h('div', { class: 'ch-corps', tabindex: '0', role: 'group', 'aria-label': `Bloc ${i + 1} : boucle ${lettre}${vide ? ', vide' : ''}, ${dite}. Option et flèches pour le déplacer.` },
-        h('b', { class: 'ch-lettre' }, lettre), h('span', { class: 'ch-duree' }, dite),
-        bouton('ch-moins', '−', `Moins long : bloc ${i + 1}`, () => pas(i, -1, '.ch-moins'), mesures === 0 ? '1 tour est le plus court.' : ''),
-        bouton('ch-plus', '+', `Plus long : bloc ${i + 1}`, () => pas(i, 1, '.ch-plus'), mesures === 64 ? '64 mesures au plus.' : ''),
+        h('span', { class: 'ch-rang', 'aria-hidden': 'true' }, String(i + 1)), h('b', { class: 'ch-lettre' }, lettre), h('span', { class: 'ch-duree' }, dite),
+        bouton('ch-moins', '−', `Moins long : bloc ${i + 1}`, () => pas(i, -1, '.ch-moins'), mesures === 0 ? '1 tour est le plus court.' : '', mesures === 1 ? 'Un tour de la boucle, en entier' : 'Une mesure de moins'),
+        bouton('ch-plus', '+', `Plus long : bloc ${i + 1}`, () => pas(i, 1, '.ch-plus'), mesures === 64 ? '64 mesures au plus.' : '', mesures ? 'Une mesure de plus' : 'Une mesure'),
         bouton('ch-retirer', '×', `Enlever le bloc ${i + 1}`, () => retirer(i), ordre.blocs.length < 2 ? 'La chanson garde au moins un bloc.' : '')));
   }
 
@@ -211,6 +211,8 @@ export function creerBande(actions) {
 
   return {
     element: ol,
+    // le bloc qui joue ; null : aucun
+    allumer(rang) { for (const [i, li] of [...ol.children].entries()) li.toggleAttribute('data-joue', i === rang); },
     dessiner(nouvelOrdre, resumes, grisee) {
       const actif = ol.contains(document.activeElement) ? [Number(document.activeElement.closest('.ch-bloc')?.dataset.i), document.activeElement.classList[document.activeElement.classList.length - 1]] : null;
       ordre = nouvelOrdre;

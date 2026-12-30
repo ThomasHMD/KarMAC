@@ -182,6 +182,7 @@ export function monter(racine, ctx) {
       appeler('tempo.lecture', { joue: false }).catch(() => {});
     };
     annuler.addEventListener('click', arreter);
+    ctx.arreterSerie = arreter;                      // la télécommande
     boite.addEventListener('cancel', (e) => { e.preventDefault(); arreter(); });
     // ni ⌘Z ni notes pendant ce temps
     boite.addEventListener('keydown', (e) => { e.stopPropagation(); if (!['Tab', 'Enter', ' ', 'Escape'].includes(e.key)) e.preventDefault(); });
@@ -239,6 +240,7 @@ export function monter(racine, ctx) {
     boite.close();
     boite.remove();
     serie = null;
+    ctx.arreterSerie = null;
     ctx.wavEnSerie = false;
     if (resultat) annoncer(resultat);
     else if (moi.annule) dire('Enregistrement annulé. Les pistes sont comme avant.');

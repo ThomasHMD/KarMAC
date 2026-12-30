@@ -10,8 +10,9 @@ const rates = [];
 let ok = 0;
 const verifier = (condition, quoi) => { if (condition) ok++; else rates.push(quoi); };
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
-const FICHES = ['chanson', 'touches', 'deuxieme', 'revenir', 'enchainer', 'songs', 'autre', 'ecran'];
-const DESSINEES = ['touches', 'deuxieme', 'revenir', 'enchainer', 'songs'];   // celles qui montrent le FM-1 et ses écrans
+const FICHES = ['chanson', 'jouer', 'deuxieme', 'enchainer', 'changer', 'mettre', 'avant'];
+const ANCIENNES = { touches: 'deuxieme', revenir: 'avant', songs: 'chanson', autre: 'changer', ecran: 'chanson' };   // liens et menu d'avant
+const DESSINEES = FICHES.slice(1);   // celles qui montrent le FM-1 et ses écrans
 const textes = new Set();
 
 const CODES = { Escape: 27, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13 };
@@ -54,8 +55,8 @@ try {
   await page.clic('.pied .ai-bouton');
   await attendre(200);
   let e = await etat();
-  verifier(e.ouverte && e.fiche === 'chanson' && e.montree === 'chanson' && e.onglet === 'chanson', `bouton : ouvre « Une chanson », focus sur son onglet (${JSON.stringify(e)})`);
-  for (const [t, attendue] of [['ArrowDown', 'touches'], ['ArrowRight', 'deuxieme'], ['ArrowUp', 'touches'], ['ArrowLeft', 'chanson'], ['ArrowUp', 'ecran'], ['Home', 'chanson'], ['End', 'ecran']]) {
+  verifier(e.ouverte && e.fiche === 'chanson' && e.montree === 'chanson' && e.onglet === 'chanson', `bouton : ouvre la première page, focus sur son onglet (${JSON.stringify(e)})`);
+  for (const [t, attendue] of [['ArrowDown', 'jouer'], ['ArrowRight', 'deuxieme'], ['ArrowUp', 'jouer'], ['ArrowLeft', 'chanson'], ['ArrowUp', 'avant'], ['Home', 'chanson'], ['End', 'avant']]) {
     await frappe(t);
     e = await etat();
     verifier(e.fiche === attendue && e.montree === attendue && e.onglet === attendue, `clavier : ${t} mène à ${attendue} (${e.fiche}, focus ${e.onglet})`);
@@ -71,23 +72,29 @@ try {
   await page.clic('.ch-aide');
   await attendre(200);
   e = await etat();
-  verifier(e.ouverte && e.fiche === 'autre' && e.chanson, `lien : ouvre la page « autre » sans fermer la popup (${JSON.stringify(e)})`);
+  verifier(e.ouverte && FICHES.includes(e.fiche) && e.chanson, `lien : ouvre une page sans fermer la popup (${JSON.stringify(e)})`);
   await frappe('Escape');
   e = await etat();
   verifier(!e.ouverte && e.chanson && e.focus.includes('ch-aide'), `Échap rend la popup « Chanson » et le focus au lien (${JSON.stringify(e)})`);
 
   /* ---- le menu du Mac ---- */
-  await menu('aide:revenir');
+  await menu('aide:avant');
   e = await etat();
-  verifier(e.ouverte && e.fiche === 'revenir' && e.chanson, `menu par-dessus « Chanson » : la popup reste dessous (${JSON.stringify(e)})`);
-  await menu('aide:ecran');
+  verifier(e.ouverte && e.fiche === 'avant' && e.chanson, `menu par-dessus « Chanson » : la popup reste dessous (${JSON.stringify(e)})`);
+  await menu('aide:enchainer');
   e = await etat();
-  verifier(e.ouverte && e.fiche === 'ecran', `menu, aide déjà ouverte : change de fiche (${e.fiche})`);
+  verifier(e.ouverte && e.fiche === 'enchainer', `menu, aide déjà ouverte : change de fiche (${e.fiche})`);
   await fermer();
   for (const cle of FICHES) {
     await menu(`aide:${cle}`);
     e = await etat();
     verifier(e.ouverte && e.montree === cle, `menu : ${cle}`);
+    await fermer();
+  }
+  for (const [avant, cle] of Object.entries(ANCIENNES)) {
+    await menu(`aide:${avant}`);
+    e = await etat();
+    verifier(e.ouverte && e.montree === cle, `ancienne page ${avant} : mène à ${cle} (${e.montree})`);
     await fermer();
   }
   await menu('aide');

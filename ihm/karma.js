@@ -13,7 +13,7 @@ export const CMD = Object.freeze({
   SMP_INFO: 15, WATCH: 22, CHANGED: 23, RELOAD: 24, PING: 25, STEP_CHANGED: 26,
   TRACK: 27, TRACK_MIX: 28, TRACK_DUMP: 29, TRACK_STEP: 30, TRACK_PARAM: 31, TRACK_CHANGED: 32, DRUM_STEP: 33,
   BK_LIST: 34, BK_GET: 35, BK_PUT: 36, LOCK_GET: 37, LOCK_SET: 38, MICRO_GET: 39, MICRO_SET: 40,
-  FILL_GET: 41, FILL_SET: 42, STAT: 90,
+  FILL_GET: 41, FILL_SET: 42, STAT: 90, SONG: 95,
   UP_LIST: 16, UP_GET: 17, UP_PUT: 18, UP_STORE: 19, UP_LOAD: 20, UP_ERASE: 21,
 });
 
@@ -34,12 +34,17 @@ export const DECALAGE_MAX = 31;
 const FMT = { INT: 0, PCT: 1, BIPCT: 2, TIME: 3, LFOHZ: 4, CUTOFF: 5, DB: 6, SEMI: 7, ENUM: 8, BPM: 9, NOTE: 10, ONOFF: 11, OCT: 12, STEPS: 13, SWING: 14, FILT: 15 };
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const ECRITURE_MIN_MS = 30;
+// Deux lectures de la même place SONG : même longueur, même CRC.
+export const memeEmpreinte = (a, b) => Boolean(a && b) && a.utilisee === b.utilisee && (!a.utilisee || (a.len === b.len && a.crc === b.crc));
+const ECHO_MS = 1500;
 const FLUX_MAX_MS = 250;             // un pas réécrit sans arrêt par la machine est relu au moins à ce rythme
 const TRIM = 8;                      // P_ED_FX, le niveau du son, par demi-décibel
 const TRIM_CREUX = 16;               // de combien reglerSon le baisse : 8 dB
 const REL = 4;
 const STAT_A_L_ARRET = 60;       // ms entre deux STAT : le départ d'un PLAY appuyé sur la machine est pris à la moitié près
 const STAT_EN_LECTURE = 120;
+const STAT_EN_ECRITURE = 500;   // pendant une restauration : chaque question prend la place d'un morceau de boucle
+const ANNONCE_MS = 100;
 
 /* ---------------------------------------------------------------- codage */
 
@@ -159,7 +164,7 @@ const ECHANTILLONS = [32, 33, 34, 35];
 export const nomObjet = (id) => ({
   0: 'Ta boucle', 1: 'Réglages de la machine', 2: 'Boucle A', 3: 'Boucle B', 4: 'Boucle C', 5: 'Boucle D',
   6: 'Sons utilisateur 1 à 16', 7: 'Sons utilisateur 17 à 32', 8: 'Banque FM6 (ancienne)', 9: 'Kits de batterie HEX',
-  10: 'Réglages MIDI', 32: 'Échantillons USR1', 33: 'Échantillons USR2', 34: 'Échantillons USR3', 35: 'Échantillons USR4',
+  10: 'Réglages MIDI', 40: 'SONG 1', 41: 'SONG 2', 42: 'SONG 3', 32: 'Échantillons USR1', 33: 'Échantillons USR2', 34: 'Échantillons USR3', 35: 'Échantillons USR4',
 }[id] ?? `Objet ${id}`);
 
 function sommeProjet(d) {                    // FNV-1a (project.c proj_sum)
@@ -257,9 +262,20 @@ async function joue(sysex) {
   } catch { return false; }            // firmware sans STAT : la machine répondra rc 3
 }
 
+// Les octets déjà lus ou écrits, par empreinte (longueur et CRC) : la machine la recalcule sur sa mémoire à chaque BK_LIST,
+// un contenu déjà vu n'est donc pas relu, où qu'il soit. Écran de veille allumé, relire une boucle prend une à deux secondes.
+export function creerVus(max = 40) {
+  const m = new Map();
+  const cle = (o) => `${o.len}:${o.crc}`;
+  return {
+    get: (o) => m.get(cle(o)),
+    set(o, data) { m.delete(cle(o)); m.set(cle(o), data); if (m.size > max) m.delete(m.keys().next().value); },
+  };
+}
+
 // connus : Map id -> {id, len, crc, data} déjà lus. Un objet de même longueur et même CRC n'est pas relu ; chaque
-// objet relu et vérifié y est rangé (une reprise ne relit que le reste).
-export async function lireObjets(sysex, { objets: voulus, progres = () => {}, connus } = {}) {
+// objet relu et vérifié y est rangé (une reprise ne relit que le reste). vus : voir creerVus.
+export async function lireObjets(sysex, { objets: voulus, progres = () => {}, connus, vus } = {}) {
   const L = lecteur(await sysex(CMD.BK_LIST, [], { delai: 5000, reprises: 0 }));
   const rc = L.b();
   if (rc) throw new ErreurSauvegarde('flash', `La machine ne peut pas lire sa mémoire (rc ${rc}).`);
@@ -269,13 +285,18 @@ export async function lireObjets(sysex, { objets: voulus, progres = () => {}, co
     throw new ErreurSauvegarde('lecture', 'La liste de la mémoire de la machine est incomplète.');
   }
   const liste = annonces.filter((o) => !voulus || voulus.includes(o.id));
-  const connu = (it) => { const c = connus?.get(it.id); return c && c.len === it.len && c.crc === it.crc ? c : null; };
+  const connu = (it) => {
+    const c = connus?.get(it.id);
+    if (c && c.len === it.len && c.crc === it.crc) return c;
+    const data = it.len ? vus?.get(it) : undefined;
+    return data === undefined ? null : { id: it.id, len: it.len, crc: it.crc, data };
+  };
   const total = liste.reduce((s, o) => s + (connu(o) ? 0 : o.len), 0);
   let fait = 0;
   const rendus = [];
   for (const it of liste) {
     const deja = connu(it);
-    if (deja) { rendus.push(deja); continue; }
+    if (deja) { connus?.set(it.id, deja); rendus.push(deja); continue; }
     const data = new Uint8Array(it.len);
     for (let off = 0; off < it.len; off += 256) {
       const n = Math.min(256, it.len - off);
@@ -289,6 +310,7 @@ export async function lireObjets(sysex, { objets: voulus, progres = () => {}, co
     if (crc32(data) !== it.crc) throw new ErreurSauvegarde('change', `« ${nomObjet(it.id)} » a changé pendant la lecture.`);
     const objet = { id: it.id, len: it.len, crc: it.crc, data: enBase64(data) };
     connus?.set(it.id, objet);
+    if (it.len) vus?.set(objet, objet.data);
     rendus.push(objet);
   }
   return rendus;
@@ -299,7 +321,7 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // Écrit les objets d'une sauvegarde. -> {ecrits:[id], ignores:[id]}. Les échantillons ne sont jamais touchés.
 // avantTravail() : appelé juste avant que le projet en cours soit remplacé, ses octets étant déjà dans la machine.
 // avantValider() : appelé juste avant que chaque objet soit validé.
-export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progres = () => {}, avantTravail, avantValider } = {}) {
+export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progres = () => {}, avantTravail, avantValider, vus } = {}) {
   const m = lireSauvegarde(sauvegarde);                       // tout contrôlé avant la première écriture
   if (await joue(sysex)) throw new ErreurSauvegarde('lecture-en-cours', 'Arrête la séquence avant de restaurer.');
   // Comme l'éditeur officiel : une sauvegarde sans objet 10 avait les réglages MIDI d'origine.
@@ -345,6 +367,7 @@ export async function restaurerObjets(sysex, sauvegarde, { objets: voulus, progr
       throw erreur;
     }
     fait += d.length;
+    if (d.length) vus?.set({ len: d.length, crc: crc32(d) }, enBase64(d));
     ecrits.push(id);
   }
   return { ecrits, ignores };
@@ -362,7 +385,7 @@ const ECHOS = {
   [CMD.FILL_SET]: paire(2), [CMD.LOCK_GET]: paire(1), [CMD.LOCK_SET]: paire(3), [CMD.BK_PUT]: paire(2),
   [CMD.BK_GET]: [[0, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 5]],
   [CMD.UP_LIST]: paire(1), [CMD.UP_GET]: paire(1), [CMD.UP_PUT]: paire(1), [CMD.UP_STORE]: paire(1),
-  [CMD.UP_LOAD]: paire(1), [CMD.UP_ERASE]: paire(1),
+  [CMD.UP_LOAD]: paire(1), [CMD.UP_ERASE]: paire(1), [CMD.SONG]: paire(2),
 };
 const bonneReponse = (cmd, args, r) => (ECHOS[cmd] ?? []).every(([i, j]) => j >= args.length || r[i] === args[j]);
 
@@ -402,6 +425,33 @@ export function decoderBatterie(a) {   // on(3), lvl(5), rat(5)
       repetitions: Math.floor(rat / 4 ** k) & 3,
     })),
   };
+}
+
+// Les mêmes pas, pris dans un projet (l'objet 0) : project.c, proj_trk_t, et core.h, step_t et dstep_t. -> une liste par piste.
+const PROJET = { pistes: 76, taille: 934, pas: 134, mf: 774, verrous: 838, nbPas: 64, nbVerrous: 24 };
+export function pasDuProjet(objet) {
+  const d = controlerProjet(objet);
+  const vue = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  return Array.from({ length: NB_PISTES }, (_, t) => {
+    const a = PROJET.pistes + t * PROJET.taille;
+    const pas = Array.from({ length: PROJET.nbPas }, (__, i) => {
+      const o = d.subarray(a + PROJET.pas + 10 * i, a + PROJET.pas + 10 * i + 10);
+      const mf = d[a + PROJET.mf + i];
+      const deux = (de, k) => (o[de + (k >> 2)] >> (2 * (k & 3))) & 3;
+      const champs = t === PISTE_BATTERIE
+        ? { voies: Array.from({ length: NB_VOIES }, (___, k) => ({ actif: Boolean(o[k >> 3] & (1 << (k & 7))), niveau: deux(2, k), repetitions: deux(6, k) })) }
+        : {
+          notes: Array.from(o.subarray(0, Math.min(o[4], 4))), temps: TEMPS[o[5]] ?? 'silence', accent: Boolean(o[6] & 1), glisse: Boolean(o[6] & 2), velocite: o[7],
+          niveaux: [0, 1, 2, 3].map((k) => deux(8, k)), repetitions: [0, 1, 2, 3].map((k) => deux(9, k)),
+        };
+      return { ...champs, decalage: (mf & 63) >= 32 ? (mf & 63) - 64 : mf & 63, condition: mf >> 6, verrous: {} };
+    });
+    for (let k = 0; k < PROJET.nbVerrous; k++) {
+      const v = a + PROJET.verrous + 4 * k;
+      if (d[v] < PROJET.nbPas) pas[d[v]].verrous[d[v + 1]] = vue.getInt16(v + 2, true);
+    }
+    return pas;
+  });
 }
 
 /* ---------------------------------------------------------------- la machine */
@@ -445,6 +495,8 @@ export class Karma {
   #fond = [];                   // la copie en direct : après tout le reste, et vider() ne l'attend pas
   #fondEnVol = false;
   #restaurations = 0;
+  #ecritJusqua = 0;             // un « tout relire » qui arrive avant répond à ce que l'appli vient d'écrire
+  #aRelire = null;              // le FM-1 a demandé de tout relire pendant une restauration
   #ecritures = new Map();       // clé -> {cmd, args, appliquer, attentes, options}
   #envoyees = new Map();        // clé -> heure du dernier envoi
   #enVol = null;                // clé de l'écriture partie, sans réponse encore
@@ -463,6 +515,8 @@ export class Karma {
   #desabonner = [];
   #connexion;
   #dejaConnecte = false;
+  #vus = creerVus();
+  #sansPlaces = false;                  // ce KARMA ne connaît pas la commande 95
   #memoire = Promise.resolve();         // une seule opération de sauvegarde à la fois (l'instantané de BK_LIST)
   #present = false;                     // ce que le pont dit du FM-1
   #echecs = 0;
@@ -493,6 +547,8 @@ export class Karma {
       pistes: [], globaux: [],
       desc: { communs: [], globaux: [], moteurs: {} },
       sons: {}, projets: [false, false, false, false],
+      remplacements: 0,                      // une autre boucle ou chanson chargée sur le FM-1 (au moins deux pistes changées d'un coup)
+      modeChanson: null,                     // PLAY joue toute la chanson (SONG MODE) ; null : ce KARMA ne le dit pas
     };
   }
 
@@ -742,6 +798,8 @@ export class Karma {
 
   async #seConnecter() {
     this.#couper();
+    this.#sansPlaces = false;
+    this.etat.modeChanson = null;
     const session = this.#session;
     const etat = this.#etatVide();
     const { enchainements, enchaine, douteux } = this.etat;
@@ -979,7 +1037,37 @@ export class Karma {
     return changes;
   }
 
+  // À l'arrêt, les pas se lisent d'un coup dans le projet en cours : une vingtaine de questions au lieu de 268, une seule si
+  // on le connaît déjà. Un pas à la fois, KARMA met plus de vingt secondes quand son écran de veille tourne.
+  // -> false : à lire un par un (il joue, ou un vieux KARMA).
+  async #lirePasDuProjet(progres) {
+    const n = this.etat.machine.nstep;
+    const total = n * NB_PISTES;
+    if (n !== PROJET.nbPas || await joue(this.sysex)) return false;
+    const depuis = this.#tour;
+    let pas;
+    try {
+      const [objet] = await this.lireObjets({ objets: [0], progres: (f, t) => progres(Math.round((f / t) * total), total) });
+      pas = pasDuProjet(objet);
+    } catch (erreur) {
+      if (erreur.message === 'déconnecté' || !this.#present) throw erreur;
+      return false;
+    }
+    for (let piste = 0; piste < NB_PISTES; piste++) {
+      for (let i = 0; i < n; i++) {
+        const { decalage, condition, ...champs } = pas[piste][i];
+        if (this.#ecrite(`pas${piste}.${i}`, depuis)) for (const cle of Object.keys(champs)) if (cle !== 'verrous') delete champs[cle];
+        if (!this.#ecrite(`micro${piste}.${i}`, depuis)) champs.decalage = decalage;
+        if (!this.#ecrite(`fill${piste}.${i}`, depuis)) champs.condition = condition;
+        if (this.#poserPas(piste, i, champs)) this.#change('pas', { piste, id: i });
+      }
+    }
+    progres(total, total);
+    return true;
+  }
+
   async #lireTousLesPas(progres = () => {}) {
+    if (await this.#lirePasDuProjet(progres)) return;
     const n = this.etat.machine.nstep;
     const ordre = [this.etat.selection, ...[0, 1, 2, 3].filter((t) => t !== this.etat.selection)];
     let fait = 0;
@@ -1031,10 +1119,12 @@ export class Karma {
         for (const k of await this.#lireAnnexes(piste, false)) this.#change('pas', { piste, id: k });
       }, true);
     } else if (cmd === CMD.RELOAD) {
-      const dit = { quand: Date.now(), memePiste: (octets[2] ?? etat.selection) === etat.selection };
+      const dit = { quand: Date.now(), delAppli: this.#restaurations > 0 || performance.now() < this.#ecritJusqua, memePiste: (octets[2] ?? etat.selection) === etat.selection };
       if (!dit.memePiste) this.#quitterPiste();
       etat.selection = octets[2] ?? etat.selection;
-      this.#differer('relire', 60, () => this.#relireEtJuger(dit));
+      // en pleine restauration : relu une fois, à la fin (restaurer)
+      if (this.#restaurations) this.#aRelire = dit;
+      else this.#differer('relire', 60, () => this.#relireEtJuger(dit));
     }
   }
 
@@ -1044,7 +1134,7 @@ export class Karma {
      'bloc' : un bloc vient de repartir au premier pas, à `quand`, ce que la tête de lecture suit sans attendre `enchaine`.
      Une retouche à la main ne touche que la piste choisie : une autre piste changée seule est un bloc. Après un premier
      bloc, tout message qui ne change pas de piste choisie en est un (la même boucle deux fois de suite). */
-  async #relireEtJuger({ quand, memePiste }) {
+  async #relireEtJuger({ quand, memePiste, delAppli }) {
     const photo = () => this.etat.pistes.map((p) => [JSON.stringify(p.pas), JSON.stringify([p.moteur, p.preset, p.params])]);
     const avant = photo();
     await this.relire();
@@ -1052,6 +1142,10 @@ export class Karma {
     const changees = apres.flatMap((p, i) => (p[0] === avant[i]?.[0] && p[1] === avant[i]?.[1] ? [] : [i]));
     const autre = changees.length >= 2;
     const bloc = autre || (changees.length === 1 && changees[0] !== this.etat.selection) || (this.#blocs && memePiste);
+    if (!delAppli && (autre || memePiste)) {
+      if (autre) this.etat.remplacements++;
+      this.#emettre('recharge');                              // un son, une boucle ou une chanson chargés sur le FM-1
+    }
     if (!bloc || !await joue(this.sysex)) return;
     this.#blocs = true;
     if (autre) {
@@ -1134,7 +1228,7 @@ export class Karma {
         if (erreur.message === 'déconnecté') return;
         if (++echecs >= 5) signaler(null);
       }
-      if (session === this.#session) this.#veille = setTimeout(tour, this.periode ?? (this.etat.transport.joue ? STAT_EN_LECTURE : STAT_A_L_ARRET));
+      if (session === this.#session) this.#veille = setTimeout(tour, this.#restaurations ? STAT_EN_ECRITURE : this.periode ?? (this.etat.transport.joue ? STAT_EN_LECTURE : STAT_A_L_ARRET));
     };
     tour();
   }
@@ -1444,7 +1538,7 @@ export class Karma {
 
   // Les objets de la mémoire ({id, len, crc, data}), tous ou ceux de la liste. `connus` : voir lireObjets.
   lireObjets({ objets, progres, connus } = {}) {
-    const lire = () => lireObjets(this.sysex, { objets, progres, connus });
+    const lire = () => lireObjets(this.sysex, { objets, progres, connus, vus: this.#vus });
     return this.#exclusif(() => lire().catch((e) => { if (e.code === 'change' || e.code === 'lecture') return lire(); throw e; }));
   }
 
@@ -1453,7 +1547,8 @@ export class Karma {
   // Les mêmes objets, pour la copie en direct : seuls ceux qui ont changé sont relus (connus, voir lireObjets), et
   // leurs trames passent après tout le reste. Une restauration qui commence l'arrête (code 'interrompue').
   // `mesure(ms)` : durée de BK_LIST, où la machine recalcule tout d'un bloc (rien d'autre ne passe pendant ce temps).
-  lireDifference(connus, { mesure = () => {} } = {}) {
+  // `frais` : relire aussi ce qu'on a déjà vu ailleurs (creerVus).
+  lireDifference(connus, { mesure = () => {}, frais = false } = {}) {
     this.#pret();
     const arret = () => {
       if (this.#restaurations) throw new ErreurSauvegarde('interrompue', 'Copie arrêtée par une restauration.');
@@ -1465,7 +1560,7 @@ export class Karma {
       if (cmd === CMD.BK_LIST) mesure(performance.now() - depart);
       return r;
     };
-    const lire = () => lireObjets(sysex, { connus });
+    const lire = () => lireObjets(sysex, { connus, vus: frais ? undefined : this.#vus });
     return this.#exclusif(() => {
       arret();
       return lire().catch((e) => { if (e.code === 'change' || e.code === 'lecture') return lire(); throw e; });
@@ -1501,7 +1596,12 @@ export class Karma {
      -> {ecrits, ignores, conserves:[ids de globaux], nonRestaure:[{nom, raison}]} */
   async restaurer(sauvegarde, options, progres) {
     this.#restaurations++;
-    try { return await this.#restaurer(sauvegarde, options, progres); } finally { this.#restaurations--; }
+    try { return await this.#restaurer(sauvegarde, options, progres); } finally {
+      this.#restaurations--;
+      this.#ecritJusqua = performance.now() + ECHO_MS;
+      const dit = this.#aRelire;
+      if (dit && !this.#restaurations) { this.#aRelire = null; this.#differer('relire', 60, () => this.#relireEtJuger(dit)); }
+    }
   }
 
   /* La machine range d'elle-même les retouches dans la dernière partie rappelée SUR ELLE (SAVE + touche ; « edits
@@ -1542,7 +1642,7 @@ export class Karma {
     await occupe({ oui: true, texte });
     try {
       bilan = await this.#exclusif(() => restaurerObjets(this.sysex, sauvegarde, {
-        objets, progres, avantTravail: () => this.#detacher(), ...(garder && ordreSeul && { avantValider: retenir }),
+        objets, progres, vus: this.#vus, avantTravail: () => this.#detacher(), ...(garder && ordreSeul && { avantValider: retenir }),
       }));
     } finally {
       // Même après un échec : les objets 1 et 10 ont pu être écrits.
@@ -1555,6 +1655,8 @@ export class Karma {
             conserves.push(id);
           }
         }
+        await pause(ANNONCE_MS);                 // le FM-1 demande de tout relire à sa prochaine image
+        this.#aRelire = null;
         await this.relire({ pas: objets?.join() !== '1' });     // l’ordre de la chanson seul : aucun pas ne change
       } catch (erreur) {
         nonVerifie = gardes.length > 0;
@@ -1572,6 +1674,165 @@ export class Karma {
       ...(nonVerifie ? [{ nom: 'SYNC, IN, canaux MIDI, KNOBS', raison: 'connexion perdue avant de pouvoir les vérifier : à contrôler sur la machine' }] : []),
     ];
     return { ...bilan, conserves, nonRestaure };
+  }
+
+  /* ---- les trois places SONG (commande 95 ; contenu : objets 40 à 42) ---- */
+
+  // -> null si ce KARMA ne les ouvre pas à l'appli, sinon {places: [{utilisee, parties: [oui ou non × 4], len, crc}]}.
+  // Au passage, etat.modeChanson.
+  async #arretee() {
+    if (this.etat.transport.joue || await joue(this.sysex)) throw new ErreurSauvegarde('en-lecture', 'Le FM-1 joue : les places SONG ne se lisent qu’à l’arrêt.');
+  }
+
+  // Jamais pendant que ça joue : KARMA relit sa mémoire flash pour répondre, et le son peut accrocher.
+  async lirePlaces() {
+    this.#pret();
+    if (this.#sansPlaces) return null;
+    await this.#arretee();
+    let places = null;
+    try { places = await this.#exclusif(() => this.#listerPlaces()); } catch (erreur) {
+      if (!this.etat.connecte) throw erreur;
+      await this.#demander(CMD.PING);                       // le FM-1 répond encore : c'est la commande qu'il ne connaît pas
+    }
+    if (!places) { this.#sansPlaces = true; return null; }
+    return { places };
+  }
+
+  // -> null si la réponse n'est pas une liste de places (un KARMA qui répond à côté).
+  async #listerPlaces() {
+    const r = await this.#demander(CMD.SONG, [], { delai: 700, reprises: 1 });
+    if (r[0] !== 1 || r[3] !== 3 || r.length !== 40) return null;
+    this.#noterMode(r[2] === 1);
+    return Array.from({ length: r[3] }, (_, k) => {
+      const i = 4 + 12 * k;
+      return { utilisee: r[i] === 1, parties: [0, 1, 2, 3].map((b) => Boolean(r[i + 1] & (1 << b))), len: lireU35(r, i + 2), crc: lireU35(r, i + 7) >>> 0 };
+    });
+  }
+
+  // Juste avant la première trame d'écriture dans la place `k` : elle porte encore exactement ce que le geste y a lu, ou
+  // ce que l'appli y a mis (`attendue`, son empreinte). Sinon rien ne part. Tout ce qui écrit une place passe par ici.
+  async #encoreElle(k, attendue) {
+    const non = (code, message) => { throw Object.assign(new ErreurSauvegarde(code, message), { avantEcriture: true }); };
+    if (this.etat.transport.joue || await joue(this.sysex)) non('lecture-en-cours', 'Arrête la séquence, puis recommence.');
+    const la = (await this.#listerPlaces())?.[k];
+    if (!la || !memeEmpreinte(la, attendue)) non('place-changee', `SONG ${k + 1} a changé sur le FM-1 entre-temps : rien n’y est écrit.`);
+  }
+
+  // Le contenu de la place `k`, tel que KARMA le range. Un contenu déjà lu n'est pas relu.
+  async lireOctetsPlace(k) {
+    this.#pret();
+    const p = (await this.lirePlaces())?.places[k];
+    if (!p?.utilisee) throw new ErreurSauvegarde('vide', `SONG ${k + 1} est vide.`);
+    const deja = this.#vus.get(p);
+    if (deja) return deBase64(deja);
+    return this.#exclusif(async () => {
+      const d = new Uint8Array(p.len);
+      for (let off = 0; off < p.len; off += 256) {
+        if (this.etat.transport.joue) await this.#arretee();
+        const n = Math.min(256, p.len - off);
+        const r = await this.#demander(CMD.BK_GET, [40 + k, ...u35(off), n & 127, n >> 7], { delai: 1500 });
+        if (r[1]) throw new ErreurSauvegarde('lecture', `Lecture de SONG ${k + 1} ratée (rc ${r[1]}).`);
+        d.set(unpack7(r.slice(9)), off);
+      }
+      if (crc32(d) !== p.crc) throw new ErreurSauvegarde('change', `SONG ${k + 1} a changé pendant la lecture.`);
+      this.#vus.set(p, enBase64(d));
+      return d;
+    });
+  }
+
+  // Écrit ce contenu (vide : la place est vidée) sans toucher à la chanson ouverte. attendue : voir #encoreElle.
+  ecrireOctetsPlace(k, d, attendue) {
+    return this.#ecritureSong(`Écriture de SONG ${k + 1}`, async () => {
+      const flash = { delai: 5000, reprises: 0 };
+      const id = 40 + k;
+      let rc = 0;
+      for (let essai = 0; essai < 5; essai++) {
+        await this.#encoreElle(k, attendue);
+        rc = (await this.#demander(CMD.BK_PUT, [0, id, ...u35(d.length), ...u35(crc32(d))], flash))[2];
+        for (let off = 0; !rc && off < d.length; off += 256) {
+          rc = (await this.#demander(CMD.BK_PUT, [1, id, ...u35(off), ...pack7(d.subarray(off, off + 256))], flash))[2];
+        }
+        if (!rc) rc = (await this.#demander(CMD.BK_PUT, [2, id], flash))[2];
+        if (rc !== 3 || await joue(this.sysex)) break;
+        await pause(100 * (essai + 1));
+      }
+      // ici, 5 : le FM-1 a abandonné l'écriture en route (une sauvegarde ou un chargement fait sur la machine)
+      if (rc === 5) throw new ErreurSauvegarde('interrompue', 'Une sauvegarde ou un chargement fait sur le FM-1 a interrompu l’écriture.');
+      this.#direSong(rc, k);
+      if (d.length) this.#vus.set({ len: d.length, crc: crc32(d) }, enBase64(d));
+    });
+  }
+
+  // La place `k` devient la chanson en cours : ta boucle, A à D et l'ordre.
+  chargerPlace(k) {
+    return this.#ecritureSong(`Ouverture de SONG ${k + 1}`, async () => {
+      const r = await this.#demander(CMD.SONG, [1, k], { delai: 5000, reprises: 0 });
+      this.#direSong(r[2], k);
+    }, async () => {
+      await pause(ANNONCE_MS);
+      this.#aRelire = null;
+      await this.relire();
+    });
+  }
+
+  // La chanson en cours, sauvée dans la place `k`. attendue : voir #encoreElle.
+  sauverPlace(k, attendue) {
+    return this.#ecritureSong(`Sauvegarde dans SONG ${k + 1}`, async () => {
+      await this.#encoreElle(k, attendue);
+      this.#direSong((await this.#demander(CMD.SONG, [2, k], { delai: 5000, reprises: 0 }))[2], k);
+    });
+  }
+
+  // PLAY joue toute la chanson, ou ta boucle.
+  async jouerChanson(oui) {
+    this.#pret();
+    this.#direSong((await this.#exclusif(() => this.#demander(CMD.SONG, [3, oui ? 1 : 0])))[2]);
+    this.#noterMode(Boolean(oui));
+  }
+  #noterMode(oui) {
+    if (this.etat.modeChanson === oui) return;
+    this.etat.modeChanson = oui;
+    this.#change('mode', { valeur: oui });
+  }
+
+  // La touche PLAY du FM-1 : lui seul bat la mesure, et une chanson s'arrête à sa fin. -> false s'il ne le permet pas d'ici.
+  async appuyerPlay(oui = true) {
+    this.#pret();
+    if (this.etat.modeChanson === null) return false;
+    const rc = (await this.#demander(CMD.SONG, [4, oui ? 1 : 0], { reprises: 0 }))[2];
+    if (rc === 1) return false;
+    if (rc === 2) throw new ErreurSauvegarde('vide', 'L’ordre joue une boucle vide.');
+    return true;                                              // 3 : il jouait déjà
+  }
+
+  #direSong(rc, k) {
+    if (!rc) return;
+    const pourquoi = {
+      2: ['vide', `SONG ${k + 1} est vide ou illisible.`], 3: ['lecture-en-cours', 'Arrête la séquence, puis recommence.'],
+      4: ['ecriture', 'La mémoire du FM-1 n’a pas pris l’écriture.'], 5: ['trop-gros', 'Cette chanson est trop grande pour une place du FM-1.'],
+    }[rc] ?? ['ecriture', `Le FM-1 refuse (rc ${rc}).`];
+    throw new ErreurSauvegarde(...pourquoi);
+  }
+
+  // Une à la fois avec les sauvegardes ; la copie en direct attend, et l'appli retient sa fermeture.
+  async #ecritureSong(texte, faire, ensuite) {
+    this.#pret();
+    this.#restaurations++;
+    let ok = false;
+    try {
+      await this.vider();
+      await this.#pont.appeler?.('occupe', { oui: true, texte })?.catch?.(() => {});
+      const r = await this.#exclusif(faire);
+      ok = true;
+      await ensuite?.();
+      return r;
+    } finally {
+      await this.#pont.appeler?.('occupe', { oui: false, ok })?.catch?.(() => {});
+      this.#restaurations--;
+      this.#ecritJusqua = performance.now() + ECHO_MS;
+      const dit = this.#aRelire;
+      if (dit && !this.#restaurations) { this.#aRelire = null; this.#differer('relire', 60, () => this.#relireEtJuger(dit)); }
+    }
   }
 
   /* ---- sons utilisateur rangés dans la machine (32 emplacements, U01 à U32) ---- */

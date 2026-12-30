@@ -47,7 +47,8 @@ if (pont.jumeau && parametres.get('sauvegarde')) {
   if (reponse.ok) {
     const jouait = parametres.get('scenario') === 'joue';
     if (jouait) { await pont.jumeau.lecture(false); await pont.jumeau.avancer(3); }
-    await pont.jumeau.charger(await reponse.json()).catch((e) => console.warn('sauvegarde du jumeau non chargée', e.message));
+    const contenu = await reponse.json();
+    await pont.jumeau.charger(contenu).then(() => pont.simuler.preparer(contenu)).catch((e) => console.warn('sauvegarde du jumeau non chargée', e.message));
     if (jouait) await pont.jumeau.lecture(true);
   }
 }

@@ -4,16 +4,21 @@
 // l'inverse du premier. Un arrêt qui n'a pas pris est renvoyé, puis dit.
 // Le FM-1 n'écoute START et STOP que réglé sur USB : Synchro éteinte, elle est allumée pour l'ordre, puis rendue dès
 // que la machine est à l'arrêt.
-//   lecture.joue ; lecture.basculer() ; lecture.arreter() -> arrêté ? ; lecture.sur(fn) -> désabonnement
+// Les boutons de la fenêtre « Chanson » pressent la touche PLAY du FM-1, qui arrête lui-même une chanson à sa fin. Synchro
+// allumée, c'est le Mac qui bat la mesure et le FM-1 la ferait tourner sans fin : l'appli l'arrête au bout de l'ordre.
+//   lecture.lancer({impulsions}) ; lecture.joue ; lecture.basculer() ; lecture.arreter() -> arrêté ? ; lecture.sur(fn) -> désabonnement
 import { CMD } from './karma.js';
 
 const DELAI = 700;                 // ms : START part 40 ms d'avance, STAT est lu toutes les 60 à 120 ms
 const RENVOIS = 2;
 const SYNC = 13;                   // global : 0 INT, 1 USB, 2 TRS
 const ATTENTE_SYNC = 1500;         // ms : l'appli écrit SYNC juste après avoir répondu à `tempo.synchro`
+const AVANT_LA_FIN = 30;           // ms : l'arrêt part avant le premier pas du tour suivant
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function creerLecture({ karma, pont, dire }) {
+  let fin = 0;                     // impulsions (24es de temps) après lesquelles arrêter ; 0 : jamais
+  let minuterieFin = 0;
   let demande = null;              // {joue, renvois, minuterie} : demandé, pas encore constaté
   const abonnes = new Set();
   const prevenir = () => abonnes.forEach((f) => f());
@@ -43,11 +48,26 @@ export function creerLecture({ karma, pont, dire }) {
   }
   karma.sur('change', ({ portee }) => { if (portee === 'transport' || portee === 'connexion') rendre(); });
 
+  // L'horloge du Mac annonce chaque temps à l'avance : l'arrêt se cale sur elle, tempo changé en route compris.
+  pont.sur('horloge', (e) => {
+    clearTimeout(minuterieFin);
+    if (!e.joue) { fin = 0; return; }
+    if (!fin) return;
+    const reste = e.heure + ((fin - e.compte) * 60000) / (e.bpm * 24) - Date.now();
+    minuterieFin = setTimeout(() => { fin = 0; lecture.arreter(); }, Math.max(0, reste - AVANT_LA_FIN));
+  });
+
   async function envoyer(d) {
     if (!karma.etat.connecte) throw new Error('Branche le FM-1.');
     await retour;
+    fin = 0;
+    if ((d.touche || !d.joue) && !tempo?.synchro && await karma.appuyerPlay(d.joue)) {
+      if (demande === d) d.minuterie = setTimeout(() => verifier(d), DELAI);
+      return;
+    }
     if (tempo && !tempo.synchro) { try { await synchro(true); } finally { pretee = tempo.synchro; } }
     if (demande !== d) return;     // un autre clic depuis
+    fin = d.impulsions ?? 0;
     await pont.appeler('tempo.lecture', { joue: d.joue });
     if (demande !== d) return;     // un autre clic depuis
     d.minuterie = setTimeout(() => verifier(d), DELAI);
@@ -66,10 +86,12 @@ export function creerLecture({ karma, pont, dire }) {
     dire(d.joue ? 'Le FM-1 n’a pas démarré. Appuie sur PLAY sur la machine.' : 'Le FM-1 joue encore. Appuie sur PLAY sur la machine pour l’arrêter.', 'erreur');
   }
 
-  return {
+  const lecture = {
     get joue() { return demande ? demande.joue : karma.etat.transport.joue; },
-    async basculer() {
-      const d = { joue: !this.joue, renvois: 0, minuterie: 0 };
+    basculer() { return this.demander({ joue: !this.joue }); },
+    async lancer({ impulsions = 0 } = {}) { if (!this.joue) await this.demander({ joue: true, touche: true, impulsions }); },
+    async demander(quoi) {
+      const d = { ...quoi, renvois: 0, minuterie: 0 };
       clearTimeout(demande?.minuterie);
       demande = d;
       prevenir();
@@ -102,4 +124,5 @@ export function creerLecture({ karma, pont, dire }) {
     },
     sur(f) { abonnes.add(f); return () => abonnes.delete(f); },
   };
+  return lecture;
 }

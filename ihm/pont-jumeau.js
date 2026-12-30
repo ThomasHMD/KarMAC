@@ -8,6 +8,7 @@
 //   ?scenario=stems       le FM-1 est réglé sur STEMS (enregistrement du son)
 //   ?maj=nouvelle         GitHub annonce KARMA 3.2 (essayé) ; ?maj=non-essayee : 3.3 ; ?maj=hors-ligne : pas de réseau
 import { creer } from './jumeau/jumeau.js';
+import { crc32, pack7, u35 } from './karma.js';
 
 const CMD_GET = 2;
 const CMD_SET = 3;
@@ -91,6 +92,8 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
     infobulles: globalThis.localStorage?.getItem('fm1.infobulles') !== 'non',
   };
   let arretsPerdus = 0;
+  let ignorees = [];
+  let reponses = {};
   const instant = () => structuredClone({ ...etat, connecte, wav: { ...etat.wav, possible: connecte } });
   const publier = () => diffuser('etat', instant());
   // L'horloge de l'appli, simulée : mêmes événements que Midi.swift (temps, START, STOP, tempo), 40 ms d'avance.
@@ -307,6 +310,8 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       if (coupureDans === 0) { coupureDans = -1; brancher(false); }
       else if (coupureDans > 0) coupureDans--;
       if (!connecte) throw new Error('FM-1 non branché');
+      if (reponses[cmd]) return Uint8Array.from(reponses[cmd]);
+      if (ignorees.includes(cmd)) throw new Error(`jumeau : pas de réponse à la commande ${cmd}`);
       const r = await jumeau.sysex(cmd, args);
       if (cmd === CMD_BK_PUT && args[0] === 2 && r[2] === 0 && etat.temoin?.etat === 'en cours') etat.temoin.ecrits.push(args[1]);
       if (!connecte) throw new Error('FM-1 non branché');
@@ -326,6 +331,19 @@ export async function creerPont({ scenario, wasm, sauvegarde } = {}) {
       return resultat ?? {};
     },
     simuler: {
+      // essais : ce que contiennent déjà les places SONG 1 à 3 (en base64) et le dossier du Mac ({nom: contenu})
+      async preparer({ places = [], fichiers = {}, ignorees: sans = [], reponses: autres = {} }) {
+        ignorees = sans;                  // des commandes que ce KARMA ne connaît pas : il se tait,
+        reponses = autres;                // ou répond autre chose
+        for (const [nom, contenu] of Object.entries(fichiers)) dossier.set(nom, contenu);
+        for (const [k, b64] of places.entries()) {
+          if (!b64) continue;
+          const d = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          await jumeau.sysex(CMD_BK_PUT, [0, 40 + k, ...u35(d.length), ...u35(crc32(d))]);
+          for (let o = 0; o < d.length; o += 256) await jumeau.sysex(CMD_BK_PUT, [1, 40 + k, ...u35(o), ...pack7(d.subarray(o, o + 256))]);
+          await jumeau.sysex(CMD_BK_PUT, [2, 40 + k]);
+        }
+      },
       essaiWav,
       wavCouper: (raison) => { wavSerie.coupure = raison; lacherWav(raison); },   // essais : fermeture, veille, disque
       perdreArrets: (n) => { arretsPerdus = n; },      // les n prochains STOP n'arrivent pas

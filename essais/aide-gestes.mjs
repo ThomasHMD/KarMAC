@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Les phrases des pages d'aide, prouvées sur le jumeau (jamais la vraie machine) par leur effet : boucles comparées
 // octet par octet, ordre relu, une mesure à la fois ; les messages d'écran sont comparés aux images de l'aide.
-// Utilisé par aide.mjs ; seul : node essais/aide-gestes.mjs
+// Utilisé par aide.mjs ; seul : node essais/aide-gestes.mjs ; --images refait les écrans de ihm/aide/
 import { readFile } from 'node:fs/promises';
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { creerCoeur, BOUTONS } from '../ihm/jumeau/coeur.js';
-import { CMD, v14, lireObjets } from '../ihm/karma.js';
-import { lireOrdre, resumer } from '../ihm/chanson.js';
-const BPM = 0;   // le réglage global « Tempo » (catalogue.js)
+import { CMD, v14, u35, pack7, crc32 as crcObjet, lireObjets } from '../ihm/karma.js';
+import { avecOrdre, lireOrdre, resumer } from '../ihm/chanson.js';
+const [BPM, SYNC] = [0, 13];   // les réglages globaux « Tempo » et « Horloge MIDI » (catalogue.js)
 
 const firmware = await readFile(new URL('../ihm/jumeau/karma-3.2.wasm', import.meta.url));
 // Les touches du bas, de gauche à droite (rang parmi les 27 touches de la machine).
 const BAS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
-const [CA, CB, CC, , RA, RB] = BAS;
-const [PRESETS, KNOB1, , KNOB3, KNOB4] = [2, 3, 4, 5, 6];
+const [CA, CB, , , RA, RB, RC] = BAS;
+const [PRESETS, KNOB1, KNOB2, KNOB3, KNOB4] = [2, 3, 4, 5, 6];
 
 /* ---- la machine d'essai ---- */
 async function machine() {
@@ -26,7 +26,7 @@ async function machine() {
   // une note dans la piste 1 : une boucle qui n'est pas vide
   c.sysex(CMD.TRACK_STEP, [0, 0, 1, 60, 0, 0, 0, 0, 100, 0]);
   T(500);
-  const tap = (n) => { c.boutons(bit(n)); T(80); c.boutons(0); T(400); };
+  const tap = (n, apres = 400) => { c.boutons(bit(n)); T(80); c.boutons(0); T(apres); };
   const touche = (k) => { c.touches(1 << k); T(120); c.touches(0); T(150); };
   const tenir = () => { c.boutons(bit('SAVE')); T(400); };
   const lacher = (apres = 500) => { c.boutons(0); T(apres); };
@@ -36,6 +36,26 @@ async function machine() {
   const corps = async (id) => { const o = await objet(id); return o?.data ? Buffer.from(o.data, 'base64').subarray(76, 3812).toString('hex') : 'VIDE'; };
   const pareils = async (a, b) => await corps(a) === await corps(b);
   const ordre = async () => lireOrdre(await objet(1));
+  // « Recommencer à la fin », écrit comme l'appli (objet 1, jumeau seulement)
+  const recommencer = async (oui) => {
+    const d = Buffer.from(avecOrdre(await objet(1), { ...(await ordre()), recommencer: oui }).data, 'base64');
+    await sx(CMD.BK_PUT, [0, 1, ...u35(d.length), ...u35(crcObjet(d))]);
+    for (let i = 0; i < d.length; i += 256) await sx(CMD.BK_PUT, [1, 1, ...u35(i), ...pack7(d.subarray(i, i + 256))]);
+    await sx(CMD.BK_PUT, [2, 1]);
+    T(500);
+    return (await ordre()).recommencer === oui;
+  };
+  // l'horloge MIDI du Mac : 24 coups par temps pendant n mesures, une lettre par mesure
+  const horloge = async (n) => {
+    const coup = (await mesure()) / 96;
+    let [s, du] = ['', 0];
+    for (let i = 1; i <= n * 96; i++) {
+      c.midi([0xF8]);
+      for (du += coup; du >= c.DUREE; du -= c.DUREE) c.avancer(1, true);
+      if (i % 96 === 48) s += c.joue() ? await laquelle() : '-';
+    }
+    return s;
+  };
   const tempo = async (v) => { await sx(CMD.SET, [1, BPM, ...v14(v)]); T(500); };
   const resume = async () => resumer(await objet(0));
   // ta boucle : la place (A ou B) qui lui est identique
@@ -47,7 +67,7 @@ async function machine() {
   const suite = async (n) => { const d = await mesure(); let s = ''; for (let i = 0; i < n; i++) { T(d); s += await laquelle(); } return s; };
   // A et B différentes, B chargée ; lecture arrêtée
   const deuxBoucles = () => { sv(RA, 2500); changer(); sv(RB, 2500); };
-  return { c, T, bit, sx, tap, touche, tenir, lacher, sv, tourner, objet, corps, pareils, ordre, tempo, resume, laquelle, changer, mesure, suite, deuxBoucles };
+  return { c, T, bit, sx, tap, touche, tenir, lacher, sv, tourner, objet, corps, pareils, ordre, recommencer, horloge, tempo, resume, laquelle, changer, mesure, suite, deuxBoucles };
 }
 
 /* ---- les images de l'aide : PNG RVB ou RVBA, 8 bits ---- */
@@ -97,10 +117,26 @@ async function montre(m, nom, [x0, y0, x1, y1]) {
   return true;
 }
 // Messages sans image dans l'aide : empreinte de la zone, relevée sur l'écran relu à l'œil (--ecrans les écrit).
-const MESSAGES = { 'EMPTY C': '45bf3f99e8c5', 'SONG PLAYS': '76e666c955eb', 'AGAIN: A': 'b1a735e6017d', 'NEXT: B': 'e7f754f5d55a' };
+const MESSAGES = { 'AGAIN: A': 'b1a735e6017d', 'LOOP MODE': '39426142932c' };
+const MODE = [40, 0, 85, 16];         // LOOP ou SONG, en haut de l'accueil
+const LIGNES = [0, 42, 240, 180];    // les lignes de SONG et de SONGS
+
+/* ---- les images de l'aide, refaites depuis le jumeau : node essais/aide-gestes.mjs --images ---- */
+function png(px) {
+  const l = Buffer.alloc(240 * 721);
+  for (let y = 0; y < 240; y++) for (let x = 0; x < 240; x++) for (let k = 0; k < 3; k++) l[y * 721 + 1 + x * 3 + k] = px[(y * 240 + x) * 4 + k];
+  const bloc = (type, d) => {
+    const b = Buffer.alloc(12 + d.length);
+    b.writeUInt32BE(d.length, 0); b.write(type, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + d.length)), 8 + d.length);
+    return b;
+  };
+  const tete = Buffer.alloc(13);
+  tete.writeUInt32BE(240, 0); tete.writeUInt32BE(240, 4); tete[8] = 8; tete[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bloc('IHDR', tete), bloc('IDAT', deflateSync(l, { level: 9 })), bloc('IEND', Buffer.alloc(0))]);
+}
 
 /* ---- les preuves : phrase de l'aide -> { ok, mesure } ---- */
-export async function prouver({ releve } = {}) {
+export async function prouver({ releve, images } = {}) {
   const preuves = new Map();
   const vues = {};
   // une phrase peut demander plusieurs mesures : toutes doivent passer
@@ -111,7 +147,12 @@ export async function prouver({ releve } = {}) {
   const message = (m, nom) => {
     const e = empreinte(m, TITRE);
     vues[nom] = { empreinte: e, ecran: m.c.ecran() };
-    return releve ? true : e === MESSAGES[nom];
+    return releve || images ? true : e === MESSAGES[nom];
+  };
+  // l'écran du jumeau est celui que l'aide montre (ou il le devient, avec --images)
+  const comme = async (m, nom, zone) => {
+    if (images) { await images(nom, png(m.c.ecran())); return true; }
+    return montre(m, nom, zone);
   };
 
   /* ---- une deuxième boucle ---- */
@@ -119,186 +160,215 @@ export async function prouver({ releve } = {}) {
   const avant = await m.corps(0);
   const vide = await m.corps(2);
   m.tenir(); m.touche(RA);
-  const saved = await montre(m, 'range', TITRE);
+  const saved = await comme(m, 'sauve-a', TITRE);
   m.lacher(2500);
-  dit('Garde SAVE appuyé et tape cette touche.', vide === 'VIDE' && await m.corps(2) === avant, '5e touche du bas SAVE tenu : A = ta boucle');
-  dit('SAVED A : c’est fait', saved && await m.corps(2) === avant, 'message identique à range.png');
-  dit('Ta boucle est copiée dans A.', await m.corps(2) === avant && await m.corps(0) === avant, 'les deux identiques');
+  const autres = await Promise.all([3, 4, 5].map((i) => m.corps(i)));
+  dit('Garde SAVE appuyé et tape cette touche.', saved && vide === 'VIDE' && await m.corps(2) === avant, '5e touche du bas SAVE tenu : SAVED A, A = ta boucle');
+  dit('B, C et D restent vides tant que tu n’y as rien sauvé.', autres.every((x) => x === 'VIDE'), 'A sauvée : B, C et D vides');
+  dit('Sauver ici copie ta boucle dans A, B, C ou D.', await m.corps(2) === avant && await m.corps(0) === avant, 'les deux identiques');
   // les sons, puis les notes, à l'arrêt ; les sons en jouant
   m.changer();
   const son = await m.corps(0);
   m.c.sysex(CMD.TRACK_STEP, [0, 4, 1, 67, 0, 0, 0, 0, 100, 0]); m.T(500);
   const note = await m.corps(0);
   m.tap('PLAY'); m.T(1500); m.changer(); m.T(4000); m.tap('PLAY'); m.T(2000);
-  dit('Les notes, les sons, la batterie. A est à l’abri.', son !== avant && note !== son && await m.corps(0) !== note && await m.corps(2) === avant, 'son, note, son en jouant : A inchangée');
+  dit('Change ce que tu veux. A est à l’abri.', son !== avant && note !== son && await m.corps(0) !== note && await m.corps(2) === avant, 'son, note, son en jouant : A inchangée');
   m.tenir(); m.touche(RB);
-  const savedB = await montre(m, 'range-b', TITRE);
+  const savedB = await comme(m, 'sauve-b', TITRE);
   m.lacher(2500);
-  dit('Garde SAVE appuyé et tape cette touche.', await m.pareils(0, 3) && await m.corps(2) === avant, '6e touche : B = ta boucle, A intacte');
-  dit('SAVED B : c’est fait', savedB, 'message identique à range-b.png');
+  dit('Garde SAVE appuyé et tape la suivante.', savedB && await m.pareils(0, 3) && await m.corps(2) === avant, '6e touche : SAVED B, B = ta boucle, A intacte');
   m.changer();
   const nouvelle = await m.corps(0);
   m.tenir(); m.touche(RA);
   const again = message(m, 'AGAIN: A');
   m.lacher(3500);
-  dit('L’écran dit AGAIN ? La place est déjà prise, rien n’est encore fait.', again && await m.corps(2) === avant, 'un appui sur une place prise : A inchangée, AGAIN: A');
-  dit('A est déjà prise. Rien n’est fait.', again && await m.corps(2) === avant, 'même mesure');
+  dit('L’écran dit AGAIN ? Il y a déjà une boucle ici, rien n’est encore fait.', again && await m.corps(2) === avant, 'un appui sur une case prise : A inchangée, AGAIN: A');
   m.sv(RA, 3500);
-  dit('Tape encore dans les 3 secondes pour la remplacer.', await m.corps(2) === avant, 'deux appuis séparés de plus de 3 s : A inchangée');
+  dit('Retape dans les 3 secondes pour la remplacer.', await m.corps(2) === avant, 'deux appuis séparés de plus de 3 s : A inchangée');
   m.tenir(); m.touche(RA); m.touche(RA); m.lacher(3000);
-  dit('Tape encore dans les 3 secondes pour la remplacer.', await m.corps(2) === nouvelle, 'deux appuis rapprochés : A = ta boucle');
-  dit('Tape encore dans les 3 secondes pour remplacer, ou choisis une autre lettre.', await m.corps(2) === nouvelle, 'remplacée');
-  m.changer();
-  m.tenir(); m.touche(RA); m.touche(BAS[6]); m.lacher(2500);
-  dit('Tape encore dans les 3 secondes pour remplacer, ou choisis une autre lettre.', await m.corps(2) === nouvelle && await m.pareils(0, 4), 'AGAIN sur A, puis C : sauvée dans C, A intacte');
+  dit('Retape dans les 3 secondes pour la remplacer.', await m.corps(2) === nouvelle, 'deux appuis rapprochés : A = ta boucle');
 
-  /* ---- revenir à une boucle ---- */
+  /* ---- reprendre une boucle ---- */
   m = await machine();
   m.deuxBoucles();
   m.changer(2);
   const perdue = await m.corps(0);
   m.tenir(); m.touche(CA);
-  const loaded = await montre(m, 'charge', TITRE);
+  const loaded = await comme(m, 'charge-a', TITRE);
   m.lacher(1500);
   const partout = await Promise.all([0, 2, 3, 4, 5].map((i) => m.corps(i)));
-  dit('Sinon il est perdu.', !partout.includes(perdue) && await m.pareils(0, 2), 'charger A sans sauver : la boucle n’est plus nulle part');
-  dit('Garde SAVE appuyé et tape cette touche, tout à gauche.', await m.pareils(0, 2), '1re touche : ta boucle = A');
-  dit('LOADED A', loaded, 'message identique à charge.png');
-  dit('Charger ne lance pas la musique.', !m.c.joue(), 'lecture toujours arrêtée');
-  dit('Prête, mais ne joue pas', !m.c.joue(), 'même mesure');
-  dit('A est chargée, mais ne joue pas.', !m.c.joue(), 'même mesure');
-  m.tap('PLAY');
-  dit('Appuie sur PLAY', m.c.joue(), 'PLAY : la machine joue');
-  dit('Appuie sur PLAY.', m.c.joue(), 'même mesure');
-  const a0 = await m.corps(2);
-  m.T(1500); m.changer(); m.T(6000);
-  dit('Tu es dans A : elle n’est plus à l’abri, tes changements vont dedans.', await m.corps(2) !== a0 && await m.pareils(0, 2), 'changer en jouant : A suit ta boucle');
-  dit('Ensuite tu es dans A : tant que ça joue, tes changements vont dans A.', await m.corps(2) !== a0 && await m.pareils(0, 2), 'même mesure');
+  dit('Pour reprendre la boucle A : garde SAVE appuyé et tape cette touche.', loaded && await m.pareils(0, 2), '1re touche : LOADED A, ta boucle = A');
+  dit('Charger fait l’inverse : A, B, C ou D remplace ta boucle.', await m.pareils(0, 2), 'même mesure');
+  dit('Sur le FM-1, charger remplace ta boucle sans rien demander.', !partout.includes(perdue) && await m.pareils(0, 2), 'charger A sans sauver : la boucle n’est plus nulle part');
+  const muette = !m.c.joue();
+  m.tap('PLAY'); m.T(1200);
+  dit('Appuie sur PLAY. Charger ne lance pas la musique.', muette && m.c.joue(), 'arrêtée après LOADED A, PLAY la lance');
+  dit('Au démarrage, c’est toujours ce mode.', await comme(m, 'play', MODE), 'machine qui vient de démarrer : LOOP en haut de l’accueil');
+  m.tap('PLAY'); m.T(800);
+  m.changer(3);
+  const tenu = await m.corps(0);
+  m.sv(RC, 2500); m.sv(CA, 1500);
+  dit('Tu y tiens ? Sauve-la d’abord dans A, B, C ou D, là où c’est vide.', await m.corps(4) === tenu && await m.pareils(0, 2), 'sauvée dans C, puis A chargée : C la garde');
 
-  /* NEXT: B, au tempo d'avant */
-  m = await machine();
-  await m.tempo(90);
-  m.sv(RA, 2500); m.changer();
-  await m.tempo(140);
-  m.sv(RB, 2500); m.sv(CA, 2000);
-  const lent = (await m.resume()).bpm;
-  m.tap('PLAY');
-  const d = await m.mesure();
-  m.T(d * 1.3);
-  m.tenir(); m.touche(CB);
-  const next = message(m, 'NEXT: B');
-  const tout_de_suite = await m.laquelle();
-  m.lacher(0);
-  let attente = 0;
-  while (attente < d * 1.2) { m.T(100); attente += 100; }
-  const apres = await m.resume();
-  const b = resumer(await m.objet(3));
-  dit('Ça jouait : B arrive à la mesure suivante.', next && m.c.joue() && tout_de_suite === 'A' && JSON.stringify(apres.pistes) === JSON.stringify(b.pistes), `encore A à l’appui, B au plus ${Math.round(d * 1.2)} ms après`);
-  dit('Rien à faire. Seul le tempo reste celui d’avant.', lent === 90 && b.bpm === 140 && apres.bpm === 90, `A à ${lent}, B sauvée à ${b.bpm}, B chargée en jouant : ${apres.bpm}`);
-
-  /* place vide */
-  m = await machine();
-  m.sv(RA, 2500);
-  const p0 = await m.corps(0);
-  m.tenir(); m.touche(CC);
-  const videC = message(m, 'EMPTY C');
-  m.lacher(1000);
-  dit('C est vide. Rien ne change.', videC && await m.corps(0) === p0 && !m.c.joue(), 'EMPTY C, ta boucle inchangée');
-  m.changer();
-  m.sv(BAS[6], 2500); m.changer(); m.sv(CC, 2000);
-  dit('Sauve d’abord une boucle dans C.', await m.pareils(0, 4), 'C remplie puis chargée');
-
-  /* ---- enchaîner ---- */
+  /* ---- l'ordre de la chanson ---- */
   m = await machine();
   m.deuxBoucles();
-  m.tenir(); m.touche(CA);
-  const un = await m.laquelle();
-  m.touche(CB);
-  const deux = await m.laquelle();
-  m.touche(CB); m.lacher(1000);
-  const calme = !m.c.joue();
+  m.tap('HOME'); m.tap('SAVE');
+  m.tourner(KNOB4, -4); m.tourner(KNOB4, 3);                                   // quatre lignes
+  m.tourner(KNOB1, 2); m.tourner(KNOB2, -1);                                   // la troisième joue B
+  m.tourner(KNOB1, 1); m.tourner(KNOB2, -3);                                   // la quatrième, A
+  const pose = await m.ordre();
+  const blocs = (o) => o.blocs.map((x) => `${'?ABCD'[x.partie]}${x.mesures}`).join(' ');
+  const vu = await comme(m, 'ordre', LIGNES);
+  m.tourner(KNOB3, 1);
+  const allonge = await m.ordre();
+  m.tourner(KNOB3, -1);
+  dit('Écris l’ordre. Musique arrêtée : HOME, puis SAVE.', vu, 'écran SONG identique à ordre.png');
+  const quatre = blocs(pose) === 'A4 B4 B4 A4' && blocs(allonge) === 'A4 B4 B4 A5';
+  for (const quoi of ['KNOB 4 combien de lignes', 'KNOB 1 quelle ligne', 'KNOB 2 sa boucle', 'KNOB 3 ses mesures']) dit(quoi, quatre, `${blocs(pose)}, puis un cran de KNOB 3 : ${blocs(allonge)}`);
+  m.tap('OCT-', 200);
+  const enSongMode = await comme(m, 'song-mode', [0, 0, 240, 212]);
+  m.T(2500);
   m.tap('PLAY');
-  const sansChaine = await m.suite(5);
+  const enChanson = await comme(m, 'play-chanson', [0, 0, 150, 36]);
+  const entendu = await m.suite(18);
+  dit('Écoute-la : OCT−, l’écran dit SONG MODE, puis PLAY.', enSongMode && enChanson && /^A{3,4}B{8}A{4}/.test(entendu) && !m.c.joue(), `une lettre par mesure : ${entendu}, arrêtée à la fin`);
+  dit('PLAY joue l’ordre une fois, puis s’arrête.', enChanson && /^A{3,4}B{8}A{4}/.test(entendu) && !m.c.joue(), 'PLAY sur la machine, sans horloge du Mac : arrêtée à la fin');
+  // PLAY au milieu l'arrête aussi
+  m.T(800); m.tap('PLAY'); m.T(3000);
+  const partie = m.c.joue();
   m.tap('PLAY'); m.T(800);
-  dit('Musique arrêtée, chaque touche charge, sans rien enchaîner.', calme && un === 'A' && deux === 'B' && sansChaine === 'BBBBB', `à l’arrêt A puis B chargées, rien ne joue ; ensuite PLAY : ${sansChaine}`);
-  m.sv(CA, 1500);
+  dit('PLAY joue l’ordre une fois, puis s’arrête.', partie && !m.c.joue(), 'PLAY au milieu : arrêtée');
+  // les deux façons de ne jamais s'arrêter
+  const coche = await m.recommencer(true);
   m.tap('PLAY');
-  m.tenir(); m.touche(CA); m.touche(CB); m.touche(CB);
-  const chaine = await montre(m, 'chaine', TITRE);
-  m.lacher(0);
-  const entendu = await m.suite(14);
-  const forme = chaine && 'ABB'.repeat(8).includes(entendu.slice(1));
-  dit('Ne lâche SAVE qu’après la dernière.', forme, `CHAIN A B B, puis ${entendu}`);
-  dit('Garde SAVE appuyé, tape A, puis B, puis B', forme, 'même mesure');
-  dit('CHAIN A B B', chaine, 'message identique à chaine.png');
-  dit('Lâche SAVE : à la mesure suivante, tu entends', /ABBABB/.test(entendu), entendu);
-  dit('Couplet, refrain, refrain, et ça recommence.', /ABBABBABB/.test(entendu), 'trois tours mesurés');
-  m.tap('PLAY');
-  const arret = !m.c.joue();
-  m.T(800); m.tap('PLAY');
-  const ensuite = await m.suite(6);
-  dit('PLAY arrête et oublie l’enchaînement.', arret && new Set(ensuite).size === 1, `arrêt, relance : ${ensuite}`);
+  const sansFin = await m.suite(24);
+  const encore = m.c.joue();
   m.tap('PLAY'); m.T(800);
-  m.sv(CA, 1500); m.tap('PLAY');
-  m.tenir(); m.touche(CA); m.touche(CB); m.touche(CB); m.lacher(0);
-  const refait = await m.suite(10);
-  dit('Le refaire : PLAY, puis SAVE + A, B, B.', 'ABB'.repeat(5).includes(refait.slice(1)), refait);
+  const pourquoi = '« Recommencer à la fin » est coché, ou c’est le Mac qui donne le tempo (Synchro).';
+  dit(pourquoi, coche && encore && /^A{3,4}B{8}A{8}B/.test(sansFin), `coché : ${sansFin}`);
+  const decoche = await m.recommencer(false);
+  await m.sx(CMD.SET, [1, SYNC, ...v14(1)]); m.T(300);
+  await m.horloge(1); m.c.midi([0xFA]);
+  const parMac = await m.horloge(24);
+  dit(pourquoi, decoche && /^A{4}B{8}A{8}B/.test(parMac), `décoché, départ MIDI et horloge du Mac : ${parMac}`);
+  m.c.midi([0xFC]); await m.horloge(1);
+  m.tap('PLAY', 0);
+  const melange = await m.horloge(24);
+  dit(pourquoi, !melange.includes('-') && /B{7,8}A{8}B/.test(melange), `PLAY sur la machine, horloge du Mac qui bat : ${melange}`);
+  m.tap('PLAY'); m.T(800);
+  await m.sx(CMD.SET, [1, SYNC, ...v14(0)]); m.T(500);
+  dit('La chanson ne s’arrête jamais ?', true, 'les trois mesures ci-dessus');
+  dit('Couplet, refrain, refrain, couplet : tu écris l’ordre, une fois pour toutes.', /^A{3,4}B{8}A{4}/.test(entendu), 'même mesure');
+  dit('Une boucle peut y revenir.', blocs(pose) === 'A4 B4 B4 A4' && /^A{3,4}B{8}A{4}/.test(entendu), 'A et B, deux fois chacune');
+  m.T(800);
+  m.tap('HOME'); m.tap('SAVE'); m.tap('OCT-', 200);
+  const loop = message(m, 'LOOP MODE');
+  m.T(2500);
+  const b0 = await m.laquelle();
+  m.tap('PLAY');
+  const seule = await m.suite(10);
+  dit('Pour réentendre seulement ta boucle, refais HOME, SAVE, OCT−.', loop && new Set(seule).size === 1 && seule[0] === b0 && m.c.joue(), `ta boucle ${b0}, dix mesures : ${seule}`);
+  dit('L’écran dit LOOP MODE.', loop, 'message relevé');
+  dit('PLAY répète ta boucle, sans fin.', new Set(seule).size === 1 && seule[0] === b0 && m.c.joue(), `dix mesures, puis elle joue encore : ${seule}`);
+  dit('Depuis SONG MODE, pour y revenir : HOME, SAVE, OCT−.', loop && new Set(seule).size === 1, 'depuis SONG MODE');
+  m.tap('PLAY'); m.T(800);
 
-  /* ---- une chanson entière joue ---- */
+  // la garder : HOME, deux fois SAVE, KNOB 1, KNOB 4 ; une autre la remplace, elle revient avec son ordre
+  m.tap('HOME'); m.tap('SAVE'); m.tap('SAVE');
+  m.tourner(KNOB1, -3); m.tourner(KNOB4, 1, 500); m.tourner(KNOB4, 1, 150);
+  const gardee = await montre(m, 'songs-sauve', BANDEAU);
+  m.T(3000);
+  m.tap('HOME'); m.tap('SAVE'); m.tourner(KNOB1, 0); m.tourner(KNOB2, 1);
+  const abimee = blocs(await m.ordre());
+  m.tap('HOME'); m.tap('SAVE'); m.tap('SAVE'); m.tourner(KNOB3, 1, 500); m.tourner(KNOB3, 1, 3000);
+  const rendue = blocs(await m.ordre());
+  dit('Garde-la. Musique arrêtée : HOME, deux fois SAVE, KNOB 1 sur sa place, puis KNOB 4, deux crans à droite.', gardee && abimee !== rendue && rendue === 'A4 B4 B4 A4', `SAVED SONG 1 ; ordre changé en ${abimee}, repris : ${rendue}`);
+  // REC fait quitter SONG MODE
+  m.tap('HOME'); m.tap('SAVE'); m.tap('OCT-', 200);
+  const chansonMode = await montre(m, 'song-mode', [74, 17, 150, 35]);
+  m.T(2500); m.tap('HOME'); m.tap('REC'); m.touche(CA); m.T(2000);
+  const prise = m.c.joue();
+  m.tap('PLAY'); m.T(1500); m.tap('HOME'); m.tap('SAVE');
+  const apresRec = prise && await montre(m, 'ordre', [74, 17, 150, 35]);
+  dit('Musique arrêtée : HOME, SAVE, OCT−.', chansonMode, 'SONG MODE à l’écran');
+  dit('Les mêmes touches reviennent en LOOP MODE, et REC aussi.', loop && apresRec, 'le même geste deux fois ; après une prise : LOOP MODE sur l’écran SONG');
+
+  /* ---- une chaîne ---- */
   m = await machine();
   m.deuxBoucles();
-  m.tap('HOME'); m.tap('SAVE'); m.tourner(KNOB4, -2); m.tap('OCT-'); m.tap('PLAY'); m.T(300);
-  const enChanson = m.c.joue() && (await m.ordre()).blocs.length === 2;
-  m.tenir(); m.touche(CB);
-  const plays = message(m, 'SONG PLAYS');
-  m.lacher(300);
-  const refusee = await m.laquelle() === 'A';
+  const objets = async () => Promise.all([1, 2, 3, 4, 5].map(async (i) => (await m.objet(i))?.data ?? ''));
+  const avantChaine = await objets();
+  m.tap('PLAY'); m.T(1000);
+  m.tenir(); m.touche(CA); m.touche(CB); m.touche(CB); m.T(200);
+  const chaine = await comme(m, 'chaine', TITRE);
+  m.lacher(0);
+  const tourne = await m.suite(13);
+  dit('Pendant que ça joue : garde SAVE appuyé, tape A, B, B.', chaine && /ABBABBABB/.test(tourne), `CHAIN A B B à l’écran ; une lettre par mesure : ${tourne}`);
+  m.tap('PLAY'); m.T(1500);
+  const finie = !m.c.joue();
   m.tap('PLAY');
-  dit('Une chanson entière est en train de jouer.', enChanson && plays && refusee, 'SAVE + touche refusée : SONG PLAYS');
-  const arretee = !m.c.joue();
-  m.T(500); m.sv(CB, 1500);
-  dit('Appuie sur PLAY pour l’arrêter, puis recommence.', arretee && await m.pareils(0, 3), 'PLAY arrête ; le même geste passe ensuite');
+  const oublie = await m.suite(7);
+  m.tap('PLAY'); m.T(800);
+  dit('A, B, B jouent en rond. PLAY arrête et oublie la chaîne.', /ABBABBABB/.test(tourne) && finie && new Set(oublie).size === 1, `arrêtée par PLAY, relancée : ${oublie}`);
+  dit('Pour la garder, fais une chanson.', (await objets()).every((d, i) => d === avantChaine[i]), 'rien d’écrit par la chaîne : l’ordre et A à D pareils, octet par octet');
 
   /* ---- SONG 1 à 3 ---- */
   m = await machine();
   m.deuxBoucles();
   const tout = async () => (await Promise.all([0, 2, 3, 4, 5].map((i) => m.corps(i)))).join('|');
-  const garde = await tout();
   const ouvrirSongs = () => { m.tap('HOME'); m.tap('SAVE'); m.tap('SAVE'); };
-  ouvrirSongs();
-  dit('Musique arrêtée, appuie deux fois sur SAVE', await montre(m, 'songs', [0, 0, 240, 40]), 'écran SONGS identique à songs.png');
-  m.tourner(KNOB4, 1, 500); m.tourner(KNOB4, 1, 0);
-  let gardeDit = false;          // le bandeau passe : on le guette
-  for (let i = 0; i < 40 && !gardeDit; i++) { m.T(50); gardeDit = await montre(m, 'song-gardee', BANDEAU); }
-  dit('SAVED SONG 1', gardeDit, 'bandeau identique à song-gardee.png');
-  m.T(3000);
+  const deuxCrans = (k, apres = 3000) => { m.tourner(k, 1, 500); m.tourner(k, 1, apres); };
+  // une deuxième chanson dans SONG 2, puis la première, ouverte, pas encore gardée
+  const noel = await tout();
+  ouvrirSongs(); deuxCrans(KNOB4);                                             // Soleil dans SONG 1, pour y revenir
   m.changer(2); m.tenir(); m.touche(RA); m.touche(RA); m.lacher(2500);
-  const change = await tout();
+  const dark = await tout();
+  ouvrirSongs(); m.tourner(KNOB1, 1); deuxCrans(KNOB4);                        // Orage dans SONG 2
+  m.tourner(KNOB1, -1); deuxCrans(KNOB3);
+  const revenue = await tout() === noel;
+  m.changer(1);
+  const retouchee = await tout();
   ouvrirSongs();
-  m.tourner(KNOB3, 1, 500); m.tourner(KNOB3, 1, 1500);
-  const rendu = await tout();
-  const revenu = rendu === garde && change !== garde;
-  dit('Garde ta chanson : KNOB 4', gardeDit && revenu, 'ce qui a été gardé ressort à l’identique');
-  dit('Reprends-la plus tard : KNOB 3', revenu, 'ta boucle et A à D identiques à ce qui était gardé');
-  dit('Deux crans à droite, coup sur coup.', gardeDit && revenu, 'deux crans pour garder, deux pour reprendre');
-  dit('Reprendre une chanson remplace celle en cours', revenu, 'ce qui avait été changé a disparu');
-  const garder = async (place) => { ouvrirSongs(); m.tourner(KNOB1, -3); m.tourner(KNOB1, place - 1); m.tourner(KNOB4, 1, 500); m.tourner(KNOB4, 1, 3000); return tout(); };
-  const sortir = async (place) => { ouvrirSongs(); m.tourner(KNOB1, -3); m.tourner(KNOB1, place - 1); m.tourner(KNOB3, 1, 500); m.tourner(KNOB3, 1, 3000); return tout(); };
-  m.T(3000); m.changer(2);
-  const s2 = await garder(2);
+  dit('Musique arrêtée : HOME, puis deux fois SAVE.', revenue && await comme(m, 'songs', LIGNES), 'écran SONGS identique à songs.png');
+  dit('Pour vérifier, musique arrêtée : HOME, puis deux fois SAVE.', await comme(m, 'songs', LIGNES), 'même écran');
+  m.tourner(KNOB4, 1, 500); m.tourner(KNOB4, 1, 150);
+  const garde = await comme(m, 'songs-sauve', BANDEAU);
+  m.T(3000);
+  m.tourner(KNOB1, 1); m.tourner(KNOB3, 1, 500); m.tourner(KNOB3, 1, 150);
+  const charge = await comme(m, 'songs-charge', BANDEAU);
+  m.T(3000);
+  const autre = await tout();
+  ouvrirSongs(); m.tourner(KNOB1, -3); deuxCrans(KNOB3);
+  const retour = await tout();
+  dit('Sauve ta chanson : KNOB 1 sur sa place, puis KNOB 4, deux crans à droite.', garde && retour === retouchee, 'SAVED SONG 1 ; ce qui a été gardé ressort à l’identique');
+  dit('Ouvre l’autre : KNOB 1 sur sa place, puis KNOB 3, deux crans à droite.', charge && autre === dark, 'LOADED SONG 2 ; ta boucle et A à D sont celles de l’autre chanson');
+  m.changer(1);
+  const oubliee = await tout();
+  ouvrirSongs(); m.tourner(KNOB1, 1); deuxCrans(KNOB3); ouvrirSongs(); m.tourner(KNOB1, -3); deuxCrans(KNOB3);
+  dit('ouvrir une chanson remplace celle qui est ouverte. Laisse KNOB 2 tranquille : il efface la place.', await tout() === retouchee && oubliee !== retouchee, 'sans la garder : le dernier changement a disparu');
+  // KNOB 2 : la place vidée ne se charge plus, la chanson ouverte ne bouge pas
+  ouvrirSongs(); m.tourner(KNOB1, 2); deuxCrans(KNOB4);
+  const troisieme = await tout();
   m.changer(2);
-  const s3 = await garder(3);
+  const avantVide = await tout();
+  ouvrirSongs(); m.tourner(KNOB1, 2); m.tourner(KNOB2, 1, 500); m.tourner(KNOB2, 1, 3000); deuxCrans(KNOB3);
+  dit('Laisse KNOB 2 tranquille : il efface la place.', troisieme !== avantVide && await tout() === avantVide, 'SONG 3 sauvée, puis KNOB 2 de deux crans : elle ne se charge plus');
+  // trois places, trois contenus
+  m.changer(3);
+  const s3 = await tout();
+  ouvrirSongs(); m.tourner(KNOB1, 2); deuxCrans(KNOB4);
+  const sortir = async (n) => { ouvrirSongs(); m.tourner(KNOB1, -3); m.tourner(KNOB1, n - 1); deuxCrans(KNOB3); return tout(); };
   const [r1, r2, r3] = [await sortir(1), await sortir(2), await sortir(3)];
-  const places = r1 === garde && r2 === s2 && r3 === s3 && new Set([garde, s2, s3]).size === 3;
-  dit('Trois places : SONG 1, SONG 2, SONG 3.', places, 'trois contenus gardés puis repris, chacun à sa place');
-  dit('KNOB 1 choisit la place : une vide (EMPTY), ou la sienne.', places, 'même mesure');
+  dit('Trois chansons, quatre boucles dans chacune', r1 === retouchee && r2 === dark && r3 === s3 && new Set([r1, r2, r3]).size === 3, 'trois contenus gardés puis repris, chacun à sa place');
 
   return { preuves, vues };
 }
 
 if (process.argv[1]?.endsWith('aide-gestes.mjs')) {
   const ecrans = process.argv.indexOf('--ecrans');
-  const { preuves, vues } = await prouver({ releve: ecrans > 0 });
+  const images = process.argv.includes('--images') && (async (nom, octets) => { const { writeFile } = await import('node:fs/promises'); await writeFile(new URL(`../ihm/aide/${nom}.png`, import.meta.url), octets); });
+  const { preuves, vues } = await prouver({ releve: ecrans > 0, images });
   let rates = 0;
   for (const [phrase, p] of preuves) { if (!p.ok) rates++; console.log(`${p.ok ? 'ok' : 'KO'}  ${phrase}  ::  ${p.mesure}`); }
   console.log(`\n${preuves.size - rates} phrases prouvées, ${rates} ratées`);

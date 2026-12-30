@@ -42,12 +42,16 @@ async function pas() {
   const { karma } = x;
   let ecran = null;
   karma.sur('change', (d) => { if (d.portee === 'pas' && d.piste === 0 && d.id === 10) ecran = [...karma.etat.pistes[0].pas[10].notes]; });
-  quand(x, (e) => e.cmd === CMD.TRACK_STEP && e.args.length === 2 && e.args[0] === 0 && e.args[1] === 10, () => karma.reglerPas(0, 10, { notes: [61] }));
+  // à l'arrêt, les pas se lisent d'un coup dans le projet : le geste tombe pendant cette lecture
+  const lectureDuProjet = (e) => e.cmd === CMD.BK_GET && e.args[0] === 0;
+  await karma.regler(0, 1, karma.etat.pistes[0].params[1] === 40 ? 41 : 40);     // un projet jamais lu
+  await karma.vider();
+  quand(x, lectureDuProjet, () => karma.reglerPas(0, 10, { notes: [61] }));
   await karma.relire();
   await karma.vider();
   verifier(egal(ecran, [61]) && egal(karma.etat.pistes[0].pas[10].notes, [61]), `pas posé pendant sa relecture : montré (${ecran})`);
 
-  quand(x, (e) => e.cmd === CMD.MICRO_GET && e.args[0] === 0, () => karma.reglerPas(0, 12, { decalage: 9 }));
+  quand(x, lectureDuProjet, () => karma.reglerPas(0, 12, { decalage: 9 }));
   await karma.relire();
   await karma.vider();
   const micro = await x.brut(CMD.MICRO_GET, [0]);

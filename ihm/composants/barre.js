@@ -242,7 +242,8 @@ export function monter(racine, ctx) {
     if (document.activeElement !== bpm) bpm.value = sync ? e.tempo.bpm : k.globaux[0] ?? '';
     bpm.disabled = !la;
     const { joue } = ctx.lecture;
-    poserTexte(lecture, joue ? '■ Arrêt' : '▶ Lecture');
+    const { modeChanson } = karma.etat;
+    poserTexte(lecture, `${joue ? '■ Arrêt' : '▶ Lecture'}${modeChanson === null ? '' : modeChanson ? ' · Chanson' : ' · Boucle'}`);
     lecture.setAttribute('aria-pressed', String(Boolean(joue)));
     lecture.disabled = !la;
     boutons.forEach((b, i) => {
