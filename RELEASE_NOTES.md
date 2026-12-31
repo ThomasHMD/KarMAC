@@ -1,16 +1,16 @@
-# v2.7.0: 96 DX7 sounds by name / 96 sons DX7 par leur nom
+# v2.7.2: DX7 sounds sorted by type / sons DX7 rangés par type
 
 *🇫🇷 Version française plus bas.*
 
-**96 DX7 sounds, by name**
+**DX7 sounds**
 
-- KARMA hides 96 DX7 sounds in track 3 (PLAITS): electric pianos, basses, bells, strings, organs. Until now you had to load DX BANK A, B or C, then turn HARM without knowing what you were on
-- The sound list of track 3 now shows each one by its name. One click sets the bank and the knob, one ⌘Z takes it back. Type "dx7" to see only these
-- Turn HARM on the FM-1 and the name follows in the app. As always in KARMA, you hear the new sound on the next note
+- The 96 DX7 sounds of track 3 are now sorted by type: bass, keys, organ, plucked, bell, percussion, strings, brass, pad, synth
+- A **DX7** button next to the search shows only these
 
-**Also**
+**Fixed**
 
-- A Roland MC-101 plugged into the same Mac is now ignored. Without a MiniLab, the app took it for your keyboard and sent its notes to the FM-1
+- Stopping playback could leave the FM-1 at a wrong tempo (152 instead of 160, for instance) when the Mac was busy. The app now gives the FM-1 its tempo back
+- WAV export and Random: tied notes of a DX7 sound no longer fade out. The official KARMA (3.2 and 3.2.1) still has this bug on the FM-1 itself, so on those notes the export sounds better than the machine
 
 Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Tools).
 
@@ -18,14 +18,14 @@ Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Too
 
 ## 🇫🇷 En français
 
-**96 sons DX7, par leur nom**
+**Sons DX7**
 
-- KARMA cache 96 sons DX7 sur la piste 3 (PLAITS) : pianos électriques, basses, cloches, cordes, orgues. Jusqu'ici il fallait charger DX BANK A, B ou C, puis tourner HARM sans savoir sur quoi on était
-- La liste des sons de la piste 3 montre maintenant chacun par son nom. Un clic règle la banque et le bouton, un ⌘Z annule. Tape « dx7 » pour ne voir qu'eux
-- Tourne HARM sur le FM-1 : le nom suit dans l'appli. Comme toujours dans KARMA, le nouveau son s'entend à la note suivante
+- Les 96 sons DX7 de la piste 3 sont rangés par type : basse, clavier, orgue, pincé, cloche, percussion, cordes, cuivres, nappe, synthé
+- Un bouton **DX7** à côté de la recherche ne montre qu'eux
 
-**Aussi**
+**Corrigé**
 
-- Une Roland MC-101 branchée sur le même Mac est maintenant ignorée. Sans MiniLab, l'appli la prenait pour ton clavier et envoyait ses notes au FM-1
+- Arrêter la lecture pouvait laisser le FM-1 à un mauvais tempo (152 au lieu de 160, par exemple) quand le Mac était chargé. L'appli lui rend maintenant le sien
+- Export WAV et Random : les notes enchaînées d'un son DX7 ne s'éteignent plus. Le KARMA officiel (3.2 et 3.2.1) a toujours ce défaut sur le FM-1 lui-même : sur ces notes-là, l'export sonne mieux que la machine
 
 Sources seulement : à compiler avec `./installer.sh` (macOS 15 ou plus récent, Command Line Tools).

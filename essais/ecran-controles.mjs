@@ -160,15 +160,21 @@ const DEUX_SENS = (dejaFaits) => `
     if (portee === 'global') await j.sysex(3, [1, id, ...o14]); else await j.sysex(31, [piste, id, ...o14]);
     const voulu = await lire();
     await ctx.karma.relire({ pas: false });
-    await dormir(40);
-    const f = el();
-    if (!f) continue;
+    // l'écran se redessine à l'image suivante, plus tard quand le Mac est chargé : 2 s au plus
     const entree = ctx.cat.param(portee, id, undefined, piste);
     const r = ctx.cat.format(entree, voulu);
-    const s = f.querySelector('select');
-    const ecrit = s ? s.selectedOptions[0]?.textContent ?? '' : f.querySelector('.v')?.textContent ?? '';
-    const etat = portee === 'global' ? ctx.karma.etat.globaux[id] : ctx.karma.etat.pistes[piste].params[id];
-    if (etat !== voulu || !(ecrit.includes(r.texte) || f.getAttribute('aria-valuetext')?.includes(r.texte) || f.title.includes(r.texte) || f.getAttribute('aria-valuenow') === String(voulu))) retour.push(cle + ' ' + d.label + ' : écran « ' + ecrit + ' », machine ' + voulu + ' (' + r.texte + ')');
+    const limite = performance.now() + 2000;
+    let f, ecrit, etat, suit;
+    do {
+      await dormir(40);
+      f = el();
+      if (!f) break;
+      const s = f.querySelector('select');
+      ecrit = s ? s.selectedOptions[0]?.textContent ?? '' : f.querySelector('.v')?.textContent ?? '';
+      etat = portee === 'global' ? ctx.karma.etat.globaux[id] : ctx.karma.etat.pistes[piste].params[id];
+      suit = etat === voulu && (ecrit.includes(r.texte) || f.getAttribute('aria-valuetext')?.includes(r.texte) || f.title.includes(r.texte) || f.getAttribute('aria-valuenow') === String(voulu));
+    } while (!suit && performance.now() < limite);
+    if (f && !suit) retour.push(cle + ' ' + d.label + ' : écran « ' + ecrit + ' », machine ' + voulu + ' (' + r.texte + ')');
   }
   return { n: liste.length, ecran, retour, faits };
 `;

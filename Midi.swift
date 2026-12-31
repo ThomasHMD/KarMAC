@@ -339,6 +339,7 @@ final class Midi {
     private var bpmRepris = false, demandeSync = 0
     private var bpmMuet = false                                    // on compare, l'écran n'a pas à le voir (sous `verrou`)
     private var bpmMac: Int?                                        // le tempo que donne le Mac (sous `verrou`) ; nil : pas encore lu
+    private var bpmARendre: Int?                                    // le même, retenu dès que Synchro s'éteint (sous `verrou`)
     private var origine: Int?, derniereOrigine: Int?
 
     /// Le SYNC réglé avant que l'appli ne mette USB (nil : la machine n'est pas tenue).
@@ -353,9 +354,9 @@ final class Midi {
         guard let r = demande(2, [1, id]), r.count >= 4 else { return nil }
         return (Int(r[2]) | Int(r[3]) << 7) - 8192
     }
-    private func ecrireGlobal(_ id: UInt8, _ v: Int) {
+    @discardableResult private func ecrireGlobal(_ id: UInt8, _ v: Int) -> Bool {
         let u = v + 8192
-        _ = demande(3, [1, id, UInt8(u & 0x7F), UInt8(u >> 7 & 0x7F)])
+        return demande(3, [1, id, UInt8(u & 0x7F), UInt8(u >> 7 & 0x7F)]) != nil
     }
     // Les numéros changent selon la version de KARMA : on les retrouve par leur nom.
     private func trouver() -> (bpm: UInt8, sync: UInt8)? {
@@ -379,7 +380,7 @@ final class Midi {
     private func reprendreBpm(_ g: (bpm: UInt8, sync: UInt8)) {
         if !bpmRepris, let b = lireGlobal(g.bpm) {
             bpmRepris = true
-            verrou.lock(); bpmMac = b; verrou.unlock()
+            verrou.lock(); bpmMac = b; if bpmARendre != nil { bpmARendre = b }; verrou.unlock()      // éteinte avant d'avoir lu : l'ancien ne vaut plus
             DispatchQueue.main.async { self.bpmLu(b) }
         }
     }
@@ -395,10 +396,14 @@ final class Midi {
     /// Appelée quand Synchro s'éteint et juste après chaque START.
     private func rendreTempo(_ g: (bpm: UInt8, sync: UInt8)) {
         guard bpmRepris else { return }          // pas encore lu depuis que Synchro s'est rallumée : celui du Mac est l'ancien
-        verrou.lock(); let b = bpmMac; bpmMuet = true; verrou.unlock()
+        verrou.lock(); let b = bpmARendre ?? bpmMac; bpmMuet = true; verrou.unlock()
         let lu = lireGlobal(g.bpm)
-        verrou.lock(); bpmMuet = false; verrou.unlock()
-        if let b, let lu, lu != b { ecrireGlobal(g.bpm, b) }
+        if let b, let lu, lu != b, ecrireGlobal(g.bpm, b) {
+            // KARMA n'annonce pas ce qu'on lui écrit : l'écran, qui a vu passer le tempo mesuré, l'apprend d'ici.
+            let u = b + 8192
+            DispatchQueue.main.async { self.pousse(23, [1, g.bpm, UInt8(u & 0x7F), UInt8(u >> 7 & 0x7F)]) }
+        }
+        verrou.lock(); bpmMuet = bpmARendre != nil; verrou.unlock()
     }
     /// SYNC = USB (1). Jamais d'écriture sans origine lue ; rien à écrire s'il y est déjà.
     private func poser(_ g: (bpm: UInt8, sync: UInt8)) -> Bool {
@@ -427,7 +432,9 @@ final class Midi {
     /// Tient SYNC = USB (ou le rend). `reposer` : après une restauration des réglages. `fin` : sur un fil de côté, avec
     /// la réussite, une fois les essais faits. `eteinte` : Synchro était allumée jusque-là, le tempo est rendu aussi.
     func suivre(_ oui: Bool, reposer: Bool = false, eteinte: Bool = false, attendre: Bool = false, fin: ((Bool) -> Void)? = nil) {
-        verrou.lock(); demandeSync += 1; let n = demandeSync; verrou.unlock()
+        // L'écran relit le tempo pendant que Synchro s'éteint : celui que KARMA vient de mesurer n'est ni montré, ni pris
+        // pour celui du Mac, jusqu'à ce que le bon soit rendu.
+        verrou.lock(); demandeSync += 1; let n = demandeSync; bpmARendre = !oui && eteinte ? bpmMac : nil; bpmMuet = bpmARendre != nil; verrou.unlock()
         func essai(_ reste: Int) {
             verrou.lock(); let perime = n != demandeSync, derniere = derniereOrigine; verrou.unlock()
             var fait = true
@@ -440,7 +447,10 @@ final class Midi {
             } else if !perime && reste < 3 { fait = false }       // débranché entre deux essais : toujours pas fait
             // Machine encore en démarrage : on réessaie.
             if !fait && reste > 0 && !attendre { questions.asyncAfter(deadline: .now() + 2) { essai(reste - 1) } }
-            else { fin?(fait) }
+            else {
+                verrou.lock(); if n == demandeSync { bpmARendre = nil; bpmMuet = false }; verrou.unlock()
+                fin?(fait)
+            }
         }
         if attendre { questions.sync { essai(0) } } else { questions.async { essai(3) } }
     }

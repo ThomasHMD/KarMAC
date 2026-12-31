@@ -462,6 +462,30 @@ func essaiSync() -> Int32 {
     f.bpm = 88; vite.reprendreTempo(); vite.suivre(true); vite.suivre(false, eteinte: true); tourner(0.4)
     total += 1
     if f.bpm != 88 { rates.append("allumée puis éteinte aussitôt : tempo \(f.bpm) au lieu de 88") }
+    // La même, sur un Mac resté au tempo d'une autre chanson (95) : c'est celui du FM-1 qui compte.
+    faire(rallume, false); f.bpm = 95; rallume.reprendreTempo(); faire(rallume, true); faire(rallume, false); f.bpm = 88
+    rallume.reprendreTempo(); rallume.suivre(true); rallume.suivre(false, eteinte: true); tourner(0.4)
+    total += 1
+    if f.bpm != 88 { rates.append("allumée puis éteinte aussitôt, Mac resté à 95 : tempo \(f.bpm) au lieu de 88") }
+    // Arrêt après une lecture courte : KARMA a mesuré 152, l'écran le relit pendant que Synchro s'éteint (comme main.swift,
+    // il en fait alors le tempo du Mac). Le FM-1 retrouve 160, et un vrai changement ensuite est suivi.
+    let court = neuf()
+    var allumee = true, vus = [Int]()
+    court.bpmLu = { court.tempo(Double($0)) }
+    court.bpmChange = { if !allumee { vus.append($0); court.tempo(Double($0)) } }
+    f.bpm = 160; court.reprendreTempo(); faire(court, true); tourner(0.1); f.bpm = 152
+    var annonces = [[UInt8]]()
+    court.pousse = { c, o in if c == 23 { annonces.append(o) } }
+    allumee = false; court.suivre(false, eteinte: true)
+    for _ in 0..<3 { court.interroger(2, [1, 0]) { _ in }; tourner(0.01) }
+    tourner(0.4)
+    total += 1
+    if f.bpm != 160 || vus.contains(152) { rates.append("tempo relu pendant l'arrêt : \(f.bpm) au lieu de 160, écran \(vus)") }
+    total += 1
+    if annonces.last != [1, 0, UInt8((160 + 8192) & 127), UInt8((160 + 8192) >> 7)] { rates.append("tempo rendu, pas annoncé à l'écran : \(annonces)") }
+    f.bpm = 133; court.interroger(2, [1, 0]) { _ in }; tourner(0.2)
+    total += 1
+    if vus.last != 133 { rates.append("tempo changé après l'arrêt : écran \(vus) au lieu de 133") }
     // Tempo illisible en rallumant : l'ancien tempo du Mac n'est jamais écrit à la place.
     faire(rallume, false); f.bpm = 91
     var muets = 3

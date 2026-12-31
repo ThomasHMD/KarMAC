@@ -116,8 +116,8 @@ export function monter(racine, ctx) {
     const sons = sonsUsine(karma, p.moteur);                 // la même liste que la fenêtre des sons
     if (!sons.length) { dire('Aucun autre son pour ce moteur.'); return; }
     const la = sons.findIndex((s) => s.cle === cleEnJeu(karma, p));
-    // hors de la liste (une banque DX7 dont le modèle a changé) : ses voisins
-    const de = la >= 0 ? la : sons.filter((s) => s.n < p.preset).length - (sens > 0 ? 1 : 0);
+    // hors de la liste (une banque DX7 dont le modèle a changé) : le premier son de sa banque, ou celui d'avant
+    const de = la >= 0 ? la : sons.findIndex((s) => s.n === p.preset) - (sens > 0 ? 1 : 0);
     const { n, reglages } = sons[(de + sens + sons.length) % sons.length];
     ctx.changerSon(i, p.moteur, n, reglages);
   };

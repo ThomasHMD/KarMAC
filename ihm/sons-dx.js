@@ -3,21 +3,25 @@
 // cartouches de 32 sons (MODEL choisit la cartouche, HARM le son), et KARMA n'en dit pas les noms.
 
 // Le nom gravé dans la cartouche (KARMA, firmware/mi/plaits/resources.cc, licence MIT), sans ses espaces de remplissage,
-// puis sa catégorie quand le nom la dit. L'ordre est celui de la cartouche ; essais/sons-dx.mjs le relit dans le firmware.
+// puis son type : celui que dit le nom, sinon celui qu'on entend (attaque, tenue, brillance, mesurées au simulateur).
+// L'ordre est celui de la cartouche ; essais/sons-dx.mjs le relit dans le firmware.
 export const CARTOUCHES = {
-  A: ['SOLID BASS|BASS', 'Mooger Low', 'LeaderTape', 'MORHOL TB1', 'BASS 3|BASS', 'BILL BASS|BASS', 'BASS 1|BASS', 'ELEC BASS|BASS',
-    'S.BAS 27.7', 'RESONANCES', 'SYN-BASS 2|BASS', 'PRC SYNTH1', 'CROMA 2', 'ANALOG 4', 'ANALOG A', 'ANALOG 6',
-    'CS 80', 'INSERT 1', 'SPIRAL', 'DX-TROTT', 'GASHAUS', 'RING DING', 'PAPAGAYO', 'WINEGLASS',
-    'AMYTAL', 'FAIRLIGHT', '*PPG*Vol.1', '*PPG*Vol.2', '*Fairl. 3', '*Vocoder 2', '*Sequence', 'Bounce 4'],
-  B: ['E.PIANO 1|KEYS', 'FENDER 1', 'WINTRHODES|KEYS', 'RS-EP C', '*Mark III', 'CLAV-E.PNO|KEYS', 'SYN-CLAV|KEYS', 'CLAVINET|KEYS',
+  A: ['SOLID BASS|BASS', 'Mooger Low|BASS', 'LeaderTape|BASS', 'MORHOL TB1|BASS', 'BASS 3|BASS', 'BILL BASS|BASS', 'BASS 1|BASS', 'ELEC BASS|BASS',
+    'S.BAS 27.7|BASS', 'RESONANCES|BASS', 'SYN-BASS 2|BASS', 'PRC SYNTH1|SYNTH', 'CROMA 2|SYNTH', 'ANALOG 4|SYNTH', 'ANALOG A|SYNTH', 'ANALOG 6|SYNTH',
+    'CS 80|SYNTH', 'INSERT 1|SYNTH', 'SPIRAL|SYNTH', 'DX-TROTT|SYNTH', 'GASHAUS|PLUCK', 'RING DING|BELL', 'PAPAGAYO|SYNTH', 'WINEGLASS|BELL',
+    'AMYTAL|SYNTH', 'FAIRLIGHT|SYNTH', '*PPG*Vol.1|SYNTH', '*PPG*Vol.2|PAD', '*Fairl. 3|PLUCK', '*Vocoder 2|SYNTH', '*Sequence|PLUCK', 'Bounce 4|SYNTH'],
+  B: ['E.PIANO 1|KEYS', 'FENDER 1|KEYS', 'WINTRHODES|KEYS', 'RS-EP C|KEYS', '*Mark III|KEYS', 'CLAV-E.PNO|KEYS', 'SYN-CLAV|KEYS', 'CLAVINET|KEYS',
     'PIANO 5|KEYS', 'GRD PIANO1|KEYS', 'STEINWAY|KEYS', 'GUIT ACOUS|PLUCK', 'SITAR|PLUCK', 'KOTO|PLUCK', 'HARPSICH 1|KEYS', 'CLAV 3|KEYS',
     'XYLOPHONE|PERC', 'MARIMBA|PERC', 'VIBE 1|PERC', 'GLOKENSPL|PERC', 'BELL C|BELL', 'BELLS|BELL', 'TUB BELLS|BELL', 'GONG 2|PERC',
-    'KETTLE 6', 'MID DRM 3|PERC', 'ORI DRUM 1|PERC', 'WOOD 6', 'LATN DRM 4|PERC', 'CIMBAL', 'SYNDM 25.8', 'B.DRM-SNAR|PERC'],
-  C: ['CLICK 124', '*Hammond 1|ORGAN', 'E.ORGAN 3|ORGAN', '60-S ORGAN|ORGAN', 'OPTIC 28', 'PIPES 1', 'PIPES 3', 'PIPES 2',
-    'JX-33-P', 'SOUNDTRACK', 'ICE PAD 2|PAD', 'M1 PADS|PAD', 'CARLOS 2', 'SOFT TOUCH', '*Planets', 'CIRRUS',
-    'ENTRIX', 'MAL POLY', 'Textures 6', 'Etherial5a', "'Airy'", 'BORON A', 'VANGELIS 1', 'STRINGS C|STRING',
-    'STRINGS 3|STRING', 'STRINGS 2|STRING', 'STRINGS 7|STRING', 'FULL STRIN|STRING', 'SYN-ORCH', 'BRASS 1|BRASS', 'BRASS 6 BC|BRASS', 'BR TRUMPET|BRASS'],
+    'KETTLE 6|PERC', 'MID DRM 3|PERC', 'ORI DRUM 1|PERC', 'WOOD 6|PERC', 'LATN DRM 4|PERC', 'CIMBAL|PERC', 'SYNDM 25.8|PERC', 'B.DRM-SNAR|PERC'],
+  C: ['CLICK 124|ORGAN', '*Hammond 1|ORGAN', 'E.ORGAN 3|ORGAN', '60-S ORGAN|ORGAN', 'OPTIC 28|ORGAN', 'PIPES 1|ORGAN', 'PIPES 3|ORGAN', 'PIPES 2|ORGAN',
+    'JX-33-P|PAD', 'SOUNDTRACK|PAD', 'ICE PAD 2|PAD', 'M1 PADS|PAD', 'CARLOS 2|PAD', 'SOFT TOUCH|PAD', '*Planets|PAD', 'CIRRUS|PAD',
+    'ENTRIX|PAD', 'MAL POLY|PAD', 'Textures 6|PAD', 'Etherial5a|PAD', "'Airy'|PAD", 'BORON A|PAD', 'VANGELIS 1|PAD', 'STRINGS C|STRING',
+    'STRINGS 3|STRING', 'STRINGS 2|STRING', 'STRINGS 7|STRING', 'FULL STRIN|STRING', 'SYN-ORCH|STRING', 'BRASS 1|BRASS', 'BRASS 6 BC|BRASS', 'BR TRUMPET|BRASS'],
 };
+
+// Dans la liste, un type après l'autre.
+export const TYPES = ['BASS', 'KEYS', 'ORGAN', 'PLUCK', 'BELL', 'PERC', 'STRING', 'BRASS', 'PAD', 'SYNTH'];
 
 // Le calcul de KARMA (six_op_engine.cc) : HARM / 127 × 1,02 × 32, arrondi en dessous.
 export const rangDe = (harm) => Math.min(31, Math.floor((harm * 32.64) / 127));
@@ -48,15 +52,13 @@ function sonDx(karma, moteur, { lettre, n }, k) {
   return { cle: `f${n}.${k}`, n, nom, categorie, banque: lettre, reglages };
 }
 
-// Les sons d'usine d'un moteur, dans l'ordre : [{cle, n}], et à la place des trois banques {cle, n, nom, categorie, banque,
-// reglages} pour chacun de leurs sons (`reglages` va à karma.choisirSon).
+// Les sons d'usine d'un moteur, dans l'ordre de la machine : [{cle, n}]. Les trois banques en sortent, et leurs sons suivent,
+// par type : {cle, n, nom, categorie, banque, reglages} (`reglages` va à karma.choisirSon).
 export function sonsUsine(karma, moteur) {
   const c = cartouches(karma, moteur);
-  return (karma.etat.sons[moteur]?.presets ?? []).flatMap((brut, n) => {
-    const banque = c?.liste.find((x) => x.n === n);
-    if (banque) return CARTOUCHES[banque.lettre].map((_, k) => sonDx(karma, moteur, banque, k));
-    return brut === '-' ? [] : [{ cle: `f${n}`, n }];
-  });
+  const usine = (karma.etat.sons[moteur]?.presets ?? []).flatMap((brut, n) => (brut === '-' || c?.liste.some((x) => x.n === n) ? [] : [{ cle: `f${n}`, n }]));
+  const dx = (c?.liste ?? []).flatMap((banque) => CARTOUCHES[banque.lettre].map((_, k) => sonDx(karma, moteur, banque, k)));
+  return [...usine, ...TYPES.flatMap((t) => dx.filter((s) => s.categorie === t))];
 }
 
 // Le son DX7 que ces réglages jouent, ou null. MODEL fait foi : tourné de 6OP A à 6OP B, c'est la cartouche B qui joue.

@@ -6,7 +6,9 @@
 .so-moteurs { display: flex; gap: 0.25rem; padding: 0 0.625rem; }
 .so-moteurs[hidden], .so-pied[hidden] { display: none; }
 .so-cherche, .so-nom { background: var(--bg); color: var(--fg); border: 1px solid var(--s3); border-radius: 0.25rem; padding: 0.25rem 0.5rem; font: inherit; }
-.so-cherche { margin-inline: 0.625rem; }
+.so-filtres { display: flex; gap: 0.25rem; padding: 0 0.625rem; }
+.so-cherche { flex: 1; min-inline-size: 0; }
+.so-dx[hidden] { display: none; }
 .so-nom { inline-size: 8.5rem; }
 .so-liste { flex: 1 1 auto; min-block-size: 6rem; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.625rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.125rem; align-content: start; }
 .so-son { display: flex; gap: 0.125rem; min-inline-size: 0; }
@@ -16,6 +18,8 @@
 .so-choisir small { font-size: 0.6875rem; color: var(--fg3); white-space: nowrap; }
 .so-son[aria-selected="true"] .so-choisir { background: var(--trk); }
 .so-son[aria-selected="true"] :is(b, small) { color: var(--on-acc); }
+.so-type { display: contents; }
+.so-type h3 { grid-column: 1 / -1; padding: 0.5rem 0.375rem 0.125rem; color: var(--trk); }
 .so-rien { grid-column: 1 / -1; color: var(--fg3); }
 .so-pied { display: grid; gap: 0.25rem; padding: 0.375rem 0.625rem 0.625rem; border-block-start: 1px solid var(--line); }
 .so-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }

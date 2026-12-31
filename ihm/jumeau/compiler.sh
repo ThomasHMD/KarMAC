@@ -26,11 +26,17 @@ for f in $(cd "$SRC" && find firmware/mi -name '*.cc' | sort); do
         -fno-rtti -I"$SRC/firmware/mi" -c "$SRC/$f" -o "$o"
     objs="$objs plx/$(basename "$o")"
 done
-# Une seule retouche du code, sur une copie : KARMA 3.1.6 et 3.2 effacent la mémoire de PLAITS en passant par FOLD, et plantent au
+# Deux retouches du code, sur une copie. La première : KARMA 3.1.6 et 3.2 effacent la mémoire de PLAITS en passant par FOLD, et plantent au
 # retour sur le modèle d'avant. Le simulateur, lui, ne doit pas tomber. Sans effet si KARMA l'a corrigé.
 rm -rf "$W/source" && mkdir -p "$W/source" && cp -R "$SRC/firmware" "$SRC/tests" "$W/source/"
 sed -i '' 's/^    if (sl)$/    if (sl \&\& model != PRM_FOLD)/' "$W/source/firmware/src/eng_prism.c"
 grep -q 'sl && model != PRM_FOLD)$' "$W/source/firmware/src/eng_prism.c" || echo "FOLD : retouche non posée, à relire" >&2
+# La seconde, sur la 3.2 seulement : en notes enchaînées, un son PLAITS (dont les 96 sons DX7, à une seule voix) n'était pas
+# relancé et s'éteignait. `s[6]`, son déclencheur, n'est plus remis à sa valeur d'avant.
+if [ -f "$SRC/firmware/src/vocoder.c" ]; then
+    sed -i '' 's/^        v->s\[6\] = s6;$/        if (e->note_on != prism_note_on) v->s[6] = s6;/' "$W/source/firmware/src/voice.c"
+    grep -q 'if (e->note_on != prism_note_on) v->s\[6\] = s6;' "$W/source/firmware/src/voice.c" || { echo "voice.c : retouche des notes enchaînées non posée, à relire" >&2; exit 1; }
+fi
 # Et un nom changé : stem_take (fx.c), que KARMA appelle avant et après chaque piste, vient de karma_jumeau.c.
 sed -i '' 's/void stem_take(uint32_t k, uint32_t n, int post)$/void stem_take_karma(uint32_t k, uint32_t n, int post)/' "$W/source/firmware/src/fx.c"
 grep -q 'void stem_take_karma(' "$W/source/firmware/src/fx.c" || { echo "stem_take : introuvable dans fx.c, à relire" >&2; exit 1; }

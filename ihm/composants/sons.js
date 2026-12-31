@@ -5,7 +5,7 @@ import { cleEnJeu, sonsUsine } from '../sons-dx.js';
 import { apresSaisie, refaireSiChange } from '../texte.js';
 import { COULEURS, feuille, h, menage, pret } from './jeu-commun.js';
 
-const CATEGORIES = { BASS: 'Basse', LEAD: 'Lead', PAD: 'Nappe', KEYS: 'Clavier', PLUCK: 'Pincé', PLCK: 'Pincé', STAB: 'Stab', BELL: 'Cloche', PERC: 'Percussion', FX: 'Effet', DRUM: 'Batterie', STRING: 'Cordes', ORGAN: 'Orgue', ORGN: 'Orgue', BRASS: 'Cuivres', ARP: 'Arpège', VOX: 'Voix' };
+const CATEGORIES = { BASS: 'Basse', LEAD: 'Lead', PAD: 'Nappe', KEYS: 'Clavier', PLUCK: 'Pincé', PLCK: 'Pincé', STAB: 'Stab', BELL: 'Cloche', PERC: 'Percussion', FX: 'Effet', DRUM: 'Batterie', STRING: 'Cordes', ORGAN: 'Orgue', ORGN: 'Orgue', BRASS: 'Cuivres', ARP: 'Arpège', VOX: 'Voix', SYNTH: 'Synthé' };
 const titre = (m) => (m ? m.charAt(0) + m.slice(1).toLowerCase() : '');
 const plat = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const u = (n) => `U${String(n + 1).padStart(2, '0')}`;
@@ -25,6 +25,7 @@ export function monter(racine, ctx) {
   const entete = h('h2', { id: 'so-titre' });
   const moteurs = h('div', { class: 'so-moteurs', role: 'group', 'aria-label': 'Moteur de la piste' });
   const recherche = h('input', { type: 'search', class: 'so-cherche', placeholder: 'Chercher un son…', 'aria-label': 'Chercher un son' });
+  const seulsDx = h('button', { type: 'button', class: 'btn so-dx', 'aria-pressed': 'false', 'aria-label': 'Seulement les sons DX7', onclick: () => filtrer(seulsDx.ariaPressed !== 'true') }, 'DX7');
   const ul = h('div', { class: 'so-liste', role: 'listbox', 'aria-label': 'Sons' });
   const cible = h('select', { class: 'sel-nat', 'aria-label': 'Piste qui reçoit la copie' });
   const copier = h('button', { type: 'button', class: 'btn so-copier', onclick: copierVers }, 'Copier les réglages vers');
@@ -36,7 +37,7 @@ export function monter(racine, ctx) {
     h('div', { class: 'so-ligne' }, ranger, emplacement, nomRange));
   const boite = h('dialog', { class: 'so-boite', 'aria-labelledby': 'so-titre', closedby: 'any', tabindex: -1 },
     h('header', {}, entete, h('button', { type: 'button', class: 'btn', 'aria-label': 'Fermer', onclick: () => boite.close() }, '×')),
-    moteurs, recherche, ul, pied);
+    moteurs, h('div', { class: 'so-filtres' }, recherche, seulsDx), ul, pied);
   racine.append(boite);
 
   const laPiste = () => karma.etat.pistes[piste];
@@ -65,11 +66,11 @@ export function monter(racine, ctx) {
     const enJeu = p.moteur === moteurVu && cleEnJeu(karma, p);
     const usine = sonsUsine(karma, moteurVu).map((s) => ({
       ...s, genre: 'usine', courant: s.cle === enJeu, nom: s.nom ?? nomUsine(moteurVu, s.n),
-      sorte: [CATEGORIES[s.banque ? s.categorie : cat.MOTEURS[moteur]?.sons?.[s.n]?.categorie], s.banque && `DX7 ${s.banque}`].filter(Boolean).join(' · '),
+      type: s.banque && CATEGORIES[s.categorie], sorte: s.banque ? `DX7 ${s.banque}` : CATEGORIES[cat.MOTEURS[moteur]?.sons?.[s.n]?.categorie] ?? '',
     }));
     const perso = utilisateur.filter((s) => s.utilise && s.moteur === moteurVu)
       .map((s) => ({ cle: `u${s.emplacement}`, nom: s.nom, sorte: `Machine ${u(s.emplacement)}`, genre: 'machine', n: s.emplacement, courant: false }));
-    return [...usine, ...perso];
+    return [...usine.filter((s) => !s.banque), ...perso, ...usine.filter((s) => s.banque)];
   }
 
   async function choisir(s) {
@@ -178,13 +179,24 @@ export function monter(racine, ctx) {
       onclick: () => { moteurVu = k; dessiner(); },
     }, `Moteur ${titre(karma.etat.machine.moteurs[k])}`)));
     const q = plat(recherche.value.trim());
-    const visibles = sons().filter((s) => !q || plat(`${s.nom} ${s.sorte ?? ''}`).includes(q));
+    const tous = sons();
+    seulsDx.hidden = !tous.some((s) => s.banque);
+    const dx = !seulsDx.hidden && seulsDx.ariaPressed === 'true';
+    const visibles = tous.filter((s) => (!dx || s.banque) && (!q || plat(`${s.nom} ${s.type ?? ''} ${s.sorte ?? ''}`).includes(q)));
     const avaitFocus = ul.contains(document.activeElement);
     const rang = Math.max(0, visibles.findIndex((s) => s.courant));
-    refaireSiChange(ul, [piste, moteurVu, rang, visibles.map((s) => [s.cle, s.nom, s.sorte, s.genre, s.courant])], () => visibles.length ? visibles.map((s, k) => h('div', { class: 'so-son', role: 'option', 'aria-selected': s.courant ? 'true' : 'false' },
+    const ligne = (s, k) => h('div', { class: 'so-son', role: 'option', 'aria-selected': s.courant ? 'true' : 'false' },
       h('button', { type: 'button', class: 'so-choisir', 'data-cle': s.cle, tabindex: k === rang ? 0 : -1, onclick: () => choisir(s) },
         h('b', {}, s.nom), s.sorte && h('small', {}, s.sorte)),
-      s.genre === 'machine' && h('button', { type: 'button', class: 'btn mini so-effacer', 'aria-label': `Effacer ${s.nom} de la machine`, onclick: () => effacer(s) }, '×'))) : [h('p', { class: 'so-rien' }, 'Aucun son ne correspond.')]);
+      s.genre === 'machine' && h('button', { type: 'button', class: 'btn mini so-effacer', 'aria-label': `Effacer ${s.nom} de la machine`, onclick: () => effacer(s) }, '×'));
+    refaireSiChange(ul, [piste, moteurVu, rang, visibles.map((s) => [s.cle, s.nom, s.type, s.sorte, s.genre, s.courant])], () => {
+      if (!visibles.length) return [h('p', { class: 'so-rien' }, 'Aucun son ne correspond.')];
+      // les sons DX7 : un titre par type
+      const lignes = visibles.map((s, k) => [s.type, ligne(s, k)]);
+      const types = [...new Set(lignes.map(([t]) => t).filter(Boolean))];
+      return [...lignes.filter(([t]) => !t).map(([, l]) => l), ...types.map((t) => h('div', { class: 'so-type', role: 'group', 'aria-label': `${t}, sons DX7` },
+        h('h3', { 'aria-hidden': 'true' }, t), ...lignes.filter(([x]) => x === t).map(([, l]) => l)))];
+    });
     if (avaitFocus) ul.querySelector('[tabindex="0"]')?.focus();
     ul.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
     pied.hidden = p.batterie;
@@ -210,7 +222,9 @@ export function monter(racine, ctx) {
     suivant.focus();
     suivant.click();
   });
-  m.ecouter(recherche, 'input', () => { ul.scrollTop = 0; dessiner(); });      // les résultats se lisent du premier
+  const duHaut = () => { ul.scrollTop = 0; dessiner(); };      // les résultats se lisent du premier
+  const filtrer = (oui) => { seulsDx.ariaPressed = String(oui); duHaut(); };
+  m.ecouter(recherche, 'input', duHaut);
   m.ecouter(recherche, 'keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); ul.querySelector('[tabindex="0"]')?.focus(); } });
   m.ecouter(nomRange, 'input', () => { nomRange.dataset.tape = '1'; });
   m.ecouter(nomRange, 'keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); apresSaisie(boite); } });
@@ -226,6 +240,7 @@ export function monter(racine, ctx) {
     choix.choisirPiste(p);
     moteurVu = laPiste().moteur;
     recherche.value = '';
+    seulsDx.ariaPressed = 'false';
     delete nomRange.dataset.tape;
     if (!boite.open) boite.showModal();
     // Près de la carte qui l'a demandé, sans sortir de l'écran.

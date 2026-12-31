@@ -81,7 +81,7 @@ Les deux binaires sont compilés à partir des sources de KARMA et de [`ihm/jume
 - `ihm/jumeau/karma.wasm` : tag `v3.1.6`, commit `1d67ab9`.
 - `ihm/jumeau/karma-3.2.wasm` : tag `v3.2` (commit `0856dd0`) et ma pull request https://github.com/eatyourgreensstudio-dotcom/karma-fm1/pull/9, branche [`songs-over-usb`](https://github.com/ThomasHMD/karma-fm1/tree/songs-over-usb), commit `59de3ff`.
 
-[`ihm/jumeau/compiler.sh`](ihm/jumeau/compiler.sh) change **une ligne** de `eng_prism.c`, sur une copie, pour que le défaut de FOLD ne plante pas le simulateur. Pour recompiler il faut git, `zig` et `python3` avec Pillow, et des dossiers en dehors du dépôt :
+[`ihm/jumeau/compiler.sh`](ihm/jumeau/compiler.sh) retouche un peu les sources de KARMA, sur une copie : il renomme `stem_take`, que le simulateur remplace par la sienne pour sortir chaque piste à part, et corrige deux lignes : une de `eng_prism.c`, pour que le défaut de FOLD ne plante pas le simulateur, et, pour la 3.2 seulement, une de `voice.c`, pour que les notes enchaînées d'un son PLAITS (dont les sons DX7) repartent au lieu de s'éteindre. Le KARMA 3.2 officiel a toujours ce second défaut. Pour recompiler il faut git, `zig` et `python3` avec Pillow, et des dossiers en dehors du dépôt :
 
 ```
 KARMA_DEPOT=https://github.com/ThomasHMD/karma-fm1 KARMA_TAG=songs-over-usb KARMA_COMMIT=59de3ff sh outils/sources-karma.sh ~/karmac-32

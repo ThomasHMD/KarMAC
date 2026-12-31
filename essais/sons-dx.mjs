@@ -8,7 +8,7 @@ import { creerContexte } from '../ihm/contexte.js';
 import { CMD, Karma, lireV14, v14 } from '../ihm/karma.js';
 import { sonsDe } from '../ihm/morceaux.js';
 import { resumer } from '../ihm/chanson.js';
-import { CARTOUCHES, cleEnJeu, rangDe, sonsUsine } from '../ihm/sons-dx.js';
+import { CARTOUCHES, TYPES, cleEnJeu, rangDe, sonsUsine } from '../ihm/sons-dx.js';
 
 // ce que le contexte attend d'un navigateur
 Object.assign(globalThis, { requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame: clearTimeout });
@@ -77,6 +77,29 @@ for (const l of LETTRES) {
   verifier(!faux.length, `cartouche ${l} : l’ordre est celui de la cartouche (HARM ${faux})`);
 }
 
+/* ---- notes enchaînées (la suivante avant de lâcher) : relancées, au niveau de la première (compiler.sh, seconde retouche) ---- */
+{
+  const coeur = await creerCoeur(V32);
+  coeur.sysex(CMD.TRACK, [PISTE]);
+  coeur.sysex(CMD.PRESET, [coeur.sysex(CMD.TRACK_DUMP, [PISTE]).reponse[1], 34]);
+  coeur.son(400);
+  const depart = coeur.photo();
+  const NOTES = [33, 36, 40, 43, 45, 43, 40, 36];
+  for (const son of ['ELEC BASS', 'SOLID BASS']) {
+    coeur.revenir(depart);
+    coeur.sysex(CMD.TRACK_PARAM, [PISTE, HARM, ...v14(VALEURS.find((v) => rangDe(v) === NOMS.A.indexOf(son)) + 2)]);
+    coeur.son(300);
+    const niveaux = NOTES.map((n, k) => {
+      coeur.midi([0x90 | PISTE, n, 100]);
+      if (k) { coeur.son(48); coeur.midi([0x80 | PISTE, NOTES[k - 1], 100]); }
+      const s = coeur.son(80);
+      coeur.son(172);
+      return Math.round(10 * Math.log10(s.reduce((t, v) => t + v * v, 0) / s.length + 1e-12));
+    });
+    verifier(Math.min(...niveaux) > niveaux[0] - 6, `${son}, huit notes enchaînées : ${niveaux.join(', ')} dB`);
+  }
+}
+
 /* ---- l'appli, contre la machine simulée ---- */
 async function monter(octets) {
   const pont = await creerPont({ wasm: octets });
@@ -108,13 +131,16 @@ for (const [version, octets] of [['3.2', V32], ['3.1.6', V316]]) {
   const { karma, ctx } = m;
   const liste = m.liste();
   const dx = liste.filter((s) => s.banque);
-  verifier(liste.length === 55 + 96 && dx.length === 96 && liste.indexOf(dx[0]) === 34 && egal(dx.map((s) => s.nom), LETTRES.flatMap((l) => NOMS[l])), `${version} : 96 sons à la place des trois banques (${liste.length})`);
+  const nomme = (nom) => dx.find((s) => s.nom === nom);
+  verifier(liste.length === 55 + 96 && dx.length === 96 && liste.indexOf(dx[0]) === 55 && egal(dx.map((s) => s.nom).sort(), LETTRES.flatMap((l) => NOMS[l]).sort()), `${version} : 96 sons à la place des trois banques, après les autres (${liste.length})`);
+  const rangs = dx.map((s) => TYPES.indexOf(s.categorie));
+  verifier(rangs.every((r, i) => r >= 0 && r >= (rangs[i - 1] ?? 0)) && new Set(rangs).size === TYPES.length, `${version} : chaque son a son type, et les types se suivent`);
   verifier(new Set(liste.map((s) => s.cle)).size === liste.length, `${version} : chaque son a sa clé`);
 
   const rates = [];
-  for (const [i, s] of dx.entries()) {
+  for (const s of dx) {
     await karma.choisirSon(PISTE, m.plaits, s.n, s.reglages);
-    const [lettre, k] = [s.banque, i % 32];
+    const [lettre, k] = [s.banque, NOMS[s.banque].indexOf(s.nom)];
     const [preset, modele, harm] = [(await m.pont.sysex(CMD.TRACK_DUMP, [PISTE]))[2], await m.lire(MODEL), await m.lire(HARM)];
     const plage = VALEURS.filter((v) => rangDe(v) === k);
     const bon = preset === s.n && modele === 9 + LETTRES.indexOf(lettre) && joues[lettre][harm] === premier(lettre, k)
@@ -128,9 +154,9 @@ for (const [version, octets] of [['3.2', V32], ['3.1.6', V316]]) {
   await karma.vider();
   const lus = [];
   const taire = karma.sur('change', () => queueMicrotask(() => lus.push(m.nom())));
-  await karma.choisirSon(PISTE, m.plaits, dx[5].n, dx[5].reglages);
+  await karma.choisirSon(PISTE, m.plaits, nomme('BILL BASS').n, nomme('BILL BASS').reglages);
   taire();
-  verifier(lus.length && lus.every((n) => n === dx[5].nom), `${version} : le bon nom dès le premier affichage (${[...new Set(lus)]})`);
+  verifier(lus.length && lus.every((n) => n === 'BILL BASS'), `${version} : le bon nom dès le premier affichage (${[...new Set(lus)]})`);
 
   // ⌘Z : tout revient d'un coup, depuis un autre son comme dans la même banque
   await karma.choisirSon(PISTE, m.plaits, 0);
@@ -138,9 +164,9 @@ for (const [version, octets] of [['3.2', V32], ['3.1.6', V316]]) {
   await karma.vider();
   const etat = () => [m.piste().preset, [...m.piste().params]];
   const avant = etat();
-  await m.choisir(dx[37]);
+  await m.choisir(nomme(NOMS.B[5]));
   const [un, nomUn] = [etat(), m.nom()];
-  await m.choisir(dx[40]);
+  await m.choisir(nomme(NOMS.B[8]));
   verifier(nomUn === NOMS.B[5] && m.nom() === NOMS.B[8], `${version} : deux sons choisis (${nomUn}, ${m.nom()})`);
   await ctx.histoire.annuler();
   verifier(egal(etat(), un) && await m.lire(HARM) === un[1][HARM], `${version} : ⌘Z dans la même banque`);
@@ -173,11 +199,11 @@ for (const [version, octets] of [['3.2', V32], ['3.1.6', V316]]) {
   verifier(m.nom() === 'Fold Bass' && cleEnJeu(karma, m.piste()) === 'f1', `${version} : Fold Bass reste Fold Bass (${m.nom()})`);
 
   // une boucle enregistrée : la fenêtre Chanson
-  await karma.choisirSon(PISTE, m.plaits, dx[70].n, dx[70].reglages);
+  await karma.choisirSon(PISTE, m.plaits, nomme('PIPES 3').n, nomme('PIPES 3').reglages);
   await karma.vider();
   const [objet] = await karma.lireObjets({ objets: [0] });
   for (const [quoi, s] of [['fichier', sonsDe(objet)[PISTE]], ['résumé', resumer(objet).pistes[PISTE]]]) {
-    verifier(ctx.cat.nomSon('PLAITS', s.preset, s.params) === dx[70].nom, `${version}, ${quoi} : ${ctx.cat.nomSon('PLAITS', s.preset, s.params)}`);
+    verifier(ctx.cat.nomSon('PLAITS', s.preset, s.params) === 'PIPES 3', `${version}, ${quoi} : ${ctx.cat.nomSon('PLAITS', s.preset, s.params)}`);
   }
   verifier(ctx.cat.nomSon('PLAITS', 34) === 'Dx Bank A', `${version} : sans les réglages, le nom d’usine`);
 
