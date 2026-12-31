@@ -4,6 +4,7 @@
 // La preuve est relue dans la « machine » (pont.jumeau) et dans le dossier du Mac, jamais dans l'écran.
 import { fileURLToPath } from 'node:url';
 import { boucle, boucleEnFichier, chanson, enFichier, machine } from './chansons.mjs';
+import { emballerProjet } from '../ihm/karma.js';
 
 // avant de charger navigateur.mjs, qui sert ce KARMA à la page
 process.env.KARMA_WASM = process.env.KARMA_SONGS || fileURLToPath(new URL('../ihm/jumeau/karma-3.2.wasm', import.meta.url));
@@ -13,6 +14,8 @@ const { avecMenus } = await import('./morceaux.mjs');
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 const egal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// le même état, dans quelque ordre que le Mac liste ses fichiers
+const pareil = (x, y) => egal({ ...x, mac: Object.entries(x.mac).sort() }, { ...y, mac: Object.entries(y.mac).sort() });
 const ouvertes = new Set();
 async function banc(etat, { largeur = 1440, hauteur = 900, sans = false, repond = null, memoire = {} } = {}) {
   const nue = await ouvrir({ largeur, hauteur });
@@ -919,6 +922,295 @@ const PARTIES = {
     ok(la.mac.Lune === la.enCours && lus?.[2] === 0, `rebranché avec SONG 2 : le générateur de l’autre chanson n’y va pas (${JSON.stringify(lus)})`);
     ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
     await b.page.fermer();
+  },
+
+  /* ---- envoyer une boucle dans une autre chanson ---- */
+  async envoyer(ok) {
+    const { avecBoucle } = await import('../ihm/places.js');
+    const x = chanson('AB', { graine: 1, ta: 40 });                             // ta boucle n'est dans aucune chanson du Mac
+    x.boucle.objet = boucle(0, 40, 172);
+    const y = chanson('ACD', { ordre: 'ACD', bpm: 95, graine: 2 });
+    const fichiers = () => ({ ...enFichier('Démo', x), ...enFichier('Lune', y) });
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: fichiers() }));
+    await b.ouvrir();
+    const avant = await b.etat();
+    const ouvrirChoix = async (i) => { await b.page.clic(`.en-envoyer[data-partie="${i}"]`); await b.page.jusqua(() => document.querySelector('dialog.en-ou[open]'), 5000); await attendre(150); };
+    const poser = async (k, l) => { await b.page.clic(`dialog.en-ou .en-tuile[data-place="${k}"][data-lettre="${l}"]`); await attendre(500); };
+    const repondre = async (v) => { await b.page.clic(`dialog.confirmation[open]:not(.en-ou) button[value="${v}"]`); await b.repos(); };
+    const reste = async (la, k) => la.enCours === avant.enCours && la.places.every((p, i) => i === k || p === avant.places[i]) && (await b.cartes())[0].quoi === 'Ouverte' && (await b.cartes())[0].nom === 'Démo';
+    ok(/au tempo de ta boucle : 172 BPM. Pour revenir à 100 BPM, charge A/.test(await b.page.eval(() => document.querySelector('.mx-menu').textContent)), 'ta boucle à un autre tempo que la chanson : c’est dit');
+    // le choix : les deux autres chansons, leurs lettres
+    await ouvrirChoix(0);
+    const choix = await b.page.eval(() => ({ titre: document.querySelector('.en-ou h2').textContent, songs: [...document.querySelectorAll('.en-song h3')].map((n) => n.textContent), vides: [...document.querySelectorAll('.en-tuile.en-vide')].map((n) => n.dataset.place + n.dataset.lettre), debord: document.querySelector('.en-ou').scrollHeight - document.querySelector('.en-ou').clientHeight }));
+    ok(egal(choix, { titre: 'Envoyer ta boucle dans une autre chanson', songs: ['SONG 2Lune', 'SONG 3Vide'], vides: ['2B', '3A', '3B', '3C', '3D'], debord: 0 }), `le choix montre les autres chansons (${JSON.stringify(choix)})`);
+    await b.image('e-choix');
+    await b.trames();
+    await b.page.clic('.en-non'); await b.repos();
+    ok(!(await b.trames()).length && pareil(await b.etat(), avant), 'Annuler : rien ne bouge');
+    // dans une SONG vide
+    await ouvrirChoix(0); await poser(3, 'A'); await b.repos();
+    let la = await b.etat();
+    const neuve = avecBoucle(null, 1, x.boucle.objet);
+    ok(la.places[2] === await e(neuve) && await reste(la, 2), `SONG vide : ta boucle y est en A, la chanson ouverte ne bouge pas (${await b.message()})`);
+    ok(la.mac['Sans titre'] === la.places[2] && la.mac.Démo === avant.mac.Démo, `et elle est sur le Mac (${JSON.stringify(Object.keys(la.mac))})`);
+    ok(/^.*Ta boucle est dans SONG 3, boucle A\..*Ouvrir SONG 3/.test(await b.message()), `le message dit où, et propose de l’ouvrir (${await b.message()})`);
+    await b.image('e-envoyee');
+    await b.defaire();
+    ok(pareil(await b.etat(), avant), `⌘Z : la place est vide et le fichier s’en va (${await b.message()})`);
+    await b.refaire();
+    la = await b.etat();
+    ok(la.places[2] === await e(neuve) && Object.values(la.mac).includes(la.places[2]) && await reste(la, 2), `⇧⌘Z la remet, avec son fichier (${await b.message()})`);
+    await b.defaire();
+    // dans une chanson, à une lettre vide : pas de question, et son fichier suit
+    await b.corbeille();
+    await ouvrirChoix(2); await poser(2, 'B'); await b.repos();
+    const yB = avecBoucle(y, 2, x.parties[1]);
+    la = await b.etat();
+    ok(la.places[1] === await e(yB) && la.mac.Lune === la.places[1] && await reste(la, 1), `lettre vide : B s’ajoute, le fichier du Mac suit (${await b.message()})`);
+    ok(egal(yB.ordre, y.ordre) && yB.boucle === y.boucle && /SONG 2 est à 95 BPM : elle y jouera à ce tempo/.test(await b.message()) && !(await b.corbeille()).length, 'son ordre et sa boucle de travail restent ; le tempo est dit');
+    await b.defaire();
+    ok(pareil(await b.etat(), avant), `⌘Z remet la place et son fichier (${await b.message()})`);
+    // à une lettre prise : une question, qui nomme la chanson
+    await ouvrirChoix(0); await poser(2, 'C');
+    ok(await b.question() === 'Remplacer la boucle C de « Lune » ?', `lettre prise : une question (${await b.question()})`);
+    await b.trames(); await repondre('non');
+    ok(!(await b.trames()).length && pareil(await b.etat(), avant), 'non : rien ne bouge');
+    await b.corbeille();
+    await ouvrirChoix(0); await poser(2, 'C'); await repondre('oui');
+    la = await b.etat();
+    ok(la.places[1] === await e(avecBoucle(y, 3, x.boucle.objet)) && la.mac.Lune === la.places[1] && egal(await b.corbeille(), ['Lune.fm1chanson.json']) && await reste(la, 1), `oui : C remplacée, l’ancienne version à la Corbeille (${await b.message()})`);
+    await b.defaire();
+    ok(pareil(await b.etat(), avant), '⌘Z remet la boucle C');
+    // une nouvelle chanson, sur le Mac seulement
+    await b.trames();
+    await ouvrirChoix(0); await b.page.clic('.en-neuve'); await b.repos();
+    la = await b.etat();
+    ok(!(await b.trames()).length && egal(la.places, avant.places) && la.enCours === avant.enCours && la.mac['Sans titre'] === await e(neuve), `nouvelle chanson : un fichier de plus, rien d’écrit sur le FM-1 (${await b.message()})`);
+    ok(await b.page.eval(() => document.activeElement?.matches('.mx-liste input') && document.activeElement.value === 'Sans titre'), 'son nom attend d’être tapé');
+    await b.image('e-nouvelle');
+    // et le bouton du message
+    await b.page.frapper('Escape', { code: 'Escape' }).catch(() => {});
+    await b.ouvrir();
+    await ouvrirChoix(0); await poser(3, 'A'); await b.repos();
+    await b.page.clic('#messages .message:last-of-type button'); await b.repos();
+    la = await b.etat();
+    ok(la.enCours === la.places[2] && (await b.cartes())[2].quoi === 'Ouverte' && la.places[0] === avant.enCours && la.mac.Démo === avant.enCours, `« Ouvrir SONG 3 » l’ouvre, « Démo » est gardée (${JSON.stringify([la.enCours === la.places[2], (await b.cartes())[2], la.places[0] === avant.enCours, la.mac.Démo === avant.enCours])}, ${await b.message()})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+  /* ---- envoyer : ce qui peut mal tourner ---- */
+  async envoiRate(ok) {
+    const { avecBoucle } = await import('../ihm/places.js');
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('ACD', { ordre: 'ACD', bpm: 95, graine: 2 })];
+    const envoyer = async (b, i, k, l) => { await b.page.clic(`.en-envoyer[data-partie="${i}"]`); await b.page.jusqua(() => document.querySelector('dialog.en-ou[open]'), 5000); await attendre(150); await b.page.clic(`dialog.en-ou .en-tuile[data-place="${k}"][data-lettre="${l}"]`); await attendre(500); };
+    const cas = {
+      // le fichier de la chanson ouverte est aussi celui de SONG 2 : il n'est pas touché
+      async jumelles() {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, x, null], fichiers: enFichier('Démo', x) }));
+        await b.ouvrir();
+        const avant = await b.etat();
+        await envoyer(b, 1, 2, 'D'); await b.repos();
+        const la = await b.etat();
+        const voulue = await e(avecBoucle(x, 4, x.parties[0]));
+        ok(la.places[1] === voulue && la.places[0] === avant.places[0] && la.mac.Démo === avant.mac.Démo && Object.values(la.mac).includes(voulue) && Object.keys(la.mac).length === 2, `la même chanson dans deux SONG : l’autre devient une chanson à part (${JSON.stringify(Object.keys(la.mac))}, ${await b.message()})`);
+        const c = await b.cartes();
+        ok(c[0].nom === 'Démo' && c[1].nom !== 'Démo', `deux noms différents (${c[0].nom}, ${c[1].nom})`);
+        await b.defaire();
+        ok(pareil(await b.etat(), avant), `⌘Z (${await b.message()})`);
+        return b;
+      },
+      // SONG 2 n'est pas sur le Mac : ce qu'elle contient y passe d'abord
+      async inconnue() {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: enFichier('Démo', x) }));
+        await b.ouvrir();
+        const avant = await b.etat();
+        await envoyer(b, 0, 2, 'B'); await b.repos();
+        const la = await b.etat();
+        ok(la.places[1] === await e(avecBoucle(y, 2, x.boucle.objet)) && Object.values(la.mac).includes(la.places[1]), `une SONG sans fichier : elle en a un (${JSON.stringify(Object.keys(la.mac))}, ${await b.message()})`);
+        await b.defaire();
+        const fin = await b.etat();
+        ok(egal(fin.places, avant.places) && Object.keys(fin.mac).length === 2 && Object.values(fin.mac).includes(avant.places[1]), `⌘Z la remet, sans fichier en trop (${JSON.stringify(Object.keys(fin.mac))})`);
+        return b;
+      },
+      async change() {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+        await b.ouvrir();
+        await b.page.clic('.en-envoyer[data-partie="0"]'); await b.page.jusqua(() => document.querySelector('dialog.en-ou[open]'), 5000);
+        await b.surLeFm1([[95, [2, 1]]]);                 // SAVE dans SONG 2, sur le FM-1, la fenêtre ouverte
+        await b.trames();
+        await b.page.clic('dialog.en-ou .en-tuile[data-place="2"][data-lettre="B"]'); await b.repos();
+        ok(!(await b.trames()).length && /SONG 2 vient de changer sur le FM-1/.test(await b.message()), `SONG 2 changée entre-temps : rien d’écrit, et c’est dit (${await b.message()})`);
+        return b;
+      },
+      async grosse() {
+        const pleine4 = (id, g) => {
+          const o = boucle(id, g, 95); const d = Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0));
+          let s = g * 7919 + 1; const r = (n) => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor(s / 65536) % n; };
+          for (let p = 0; p < 2; p++) for (let i = 0; i < 64; i++) d.set([36 + r(48), 36 + r(48), 36 + r(48), 36 + r(48), 4, 0, r(4), 1 + r(127)], 76 + p * 934 + 134 + 10 * i);
+          return emballerProjet(d, id);
+        };
+        const lourde = chanson('A', { bpm: 95, graine: 2 });
+        const remplir = { ...lourde, parties: lourde.parties.map((p, n) => (n < 1 ? pleine4(n + 2, n + 3) : null)) };
+        const deux = chanson('AB', { graine: 1 }); deux.parties[1] = pleine4(3, 9);
+        const b = await banc(await machine(SONGS, { enCours: deux, places: [null, remplir, null], fichiers: { ...enFichier('Démo', deux), ...enFichier('Lune', remplir) } }));
+        await b.ouvrir();
+        const avant = await b.etat();
+        await b.trames(); await b.corbeille();
+        await envoyer(b, 2, 2, 'B'); await b.repos();
+        ok(!(await b.trames()).length && !(await b.corbeille()).length && pareil(await b.etat(), avant) && /trop grande pour une place du FM-1/.test(await b.message()), `trop grande : refusée avant d’écrire (${await b.message()})`);
+        return b;
+      },
+      async disque() {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+        await b.ouvrir();
+        const avant = await b.etat();
+        await b.page.eval(() => { window.essai.refuser = 'fm1chanson'; });
+        await envoyer(b, 0, 2, 'B'); await b.repos();
+        ok(pareil(await b.etat(), avant) && /disque est plein/.test(await b.message()), `disque plein : SONG 2 et son fichier comme avant, et c’est dit (${await b.message()})`);
+        return b;
+      },
+      async joue() {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+        await b.ouvrir();
+        await b.page.eval(() => window.fm1.ctx.pont.jumeau.sysex(95, [4, 1])); await attendre(900);
+        await envoyer(b, 0, 2, 'B');
+        ok(/^Le FM-1 joue\. L’arrêter et envoyer ta boucle dans SONG 2 \?/.test(await b.question() ?? ''), `en lecture : une question (${await b.question()})`);
+        await b.page.clic('dialog.confirmation[open] button[value="oui"]'); await b.repos();
+        ok((await b.etat()).places[1] === await e(avecBoucle(y, 2, x.boucle.objet)), `arrêtée puis envoyée (${await b.message()})`);
+        return b;
+      },
+    };
+    for (const n of [1, 4, 14]) {
+      cas[`coupe ${n}`] = async () => {
+        const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+        await b.ouvrir();
+        const avant = await b.etat();
+        await b.page.eval((q) => { const { karma, pont } = window.fm1.ctx; const brut = karma.ecrireOctetsPlace.bind(karma); karma.ecrireOctetsPlace = (...a) => { karma.ecrireOctetsPlace = brut; pont.simuler.couperDans(q); return brut(...a); }; }, n);
+        await envoyer(b, 0, 2, 'B');
+        await b.page.jusqua(() => !window.fm1.ctx.karma.etat.connecte, 30000).catch(() => ok(false, `coupé à ${n} : la coupure n’a pas eu lieu`));
+        await attendre(1200);
+        await b.page.eval(() => window.fm1.ctx.pont.simuler.brancher(true));
+        await b.page.jusqua(() => window.fm1.ctx.karma.etat.pret, 30000);
+        await b.repos(); await attendre(6500); await b.repos();
+        if (await b.question()) { await b.page.clic('dialog.confirmation[open] button[value="oui"]'); await b.repos(); }
+        const la = await b.etat();
+        const envoyee = await e(avecBoucle(y, 2, x.boucle.objet));
+        ok([avant.places[1], envoyee].includes(la.places[1]) && la.enCours === avant.enCours && la.places[0] === avant.places[0], `coupé à ${n} : SONG 2 est entière (${await b.message()})`);
+        ok(la.mac.Lune === la.places[1], `coupé à ${n} : son fichier dit la même chose qu’elle`);
+        return b;
+      };
+    }
+    await Promise.all(Object.entries(cas).map(async ([nom, faire]) => {
+      const b = await faire();
+      ok(!b.page.erreurs.length, `${nom} : aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+    }));
+  },
+
+  /* ---- envoyer, y travailler, puis ⌘Z : ce qui a été fait depuis reste (trouvé à la relecture) ---- */
+  async envoiApres(ok) {
+    const x = chanson('AB', { graine: 1, ta: 40 });
+    x.boucle.objet = boucle(0, 40, 172);
+    const y = chanson('ACD', { ordre: 'ACD', bpm: 95, graine: 2 });
+    const { avecBoucle } = await import('../ihm/places.js');
+    const { avecTempo } = await import('../ihm/morceaux.js');
+    const choisir = async (b, i) => { await b.page.clic(`.en-envoyer[data-partie="${i}"]`); await b.page.jusqua(() => document.querySelector('dialog.en-ou[open]'), 5000); await attendre(150); };
+    const tuile = async (b, k, l) => { await b.page.clic(`dialog.en-ou .en-tuile[data-place="${k}"][data-lettre="${l}"]`); await attendre(500); await b.repos(); };
+    const pret = async (places, fichiers) => {
+      const b = await banc(await machine(SONGS, { enCours: x, places, fichiers }));
+      await b.ouvrir();
+      await b.page.eval(() => { const { ctx } = window.fm1; const a = ctx.pont.appeler; window.essai.jetes = []; ctx.pont.appeler = (nom, args) => { if (nom === 'fichiers.corbeille') window.essai.jetes.push(args.nom); return a(nom, args); }; });
+      return b;
+    };
+    const deux = { ...enFichier('Démo', x), ...enFichier('Lune', y) };
+    const cas = {
+      // chargée sur le FM-1, retravaillée : un seul ⌘Z
+      async ouverte() {
+        const b = await pret([x, null, null], enFichier('Démo', x));
+        await choisir(b, 0); await tuile(b, 3, 'A');
+        await b.surLeFm1([[95, [1, 2]]]);
+        await attendre(9000); await b.repos();
+        await b.retoucher(5); await attendre(9000); await b.repos();
+        const la = await b.etat();
+        ok(la.places[2] === la.enCours && Object.values(la.mac).includes(la.enCours), 'SONG 3 ouverte et retravaillée : gardée dans sa place et sur le Mac');
+        await b.trames();
+        await b.defaire();
+        ok(pareil(await b.etat(), la) && !(await b.trames()).length && !(await b.page.eval(() => window.essai.jetes.length)) && (await b.cartes())[2].quoi === 'Ouverte', `⌘Z : rien ne bouge, elle reste ouverte (${await b.message()})`);
+        ok(/SONG 3 est ouverte maintenant : rien n’a bougé/.test(await b.message()), `et c’est dit (${await b.message()})`);
+        return b;
+      },
+      // ouverte par le message, retravaillée, quittée par ⌘Z : le deuxième ⌘Z ne défait pas l'envoi
+      async quittee() {
+        const b = await pret([x, null, null], enFichier('Démo', x));
+        await choisir(b, 0); await tuile(b, 3, 'A');
+        await b.page.clic('#messages .message:last-of-type button'); await b.repos();
+        await b.retoucher(5); await attendre(9000); await b.repos();
+        const travail = (await b.etat()).enCours;
+        await b.defaire();
+        const la = await b.etat();
+        ok(la.places[2] === travail && la.enCours === await e(x), `un ⌘Z revient à « Démo », SONG 3 garde le travail (${await b.message()})`);
+        await b.trames(); await b.defaire();
+        ok(pareil(await b.etat(), la) && !(await b.trames()).length && /SONG 3 a changé depuis : rien n’a bougé/.test(await b.message()), `le suivant n’annule pas l’envoi, et c’est dit (${await b.message()})`);
+        return b;
+      },
+      async quitteePleine() {
+        const b = await pret([x, y, null], deux);
+        await choisir(b, 0); await tuile(b, 2, 'B');
+        await b.clicPlace(2);
+        await b.retoucher(5); await attendre(9000); await b.repos();
+        const travail = (await b.etat()).enCours;
+        await b.defaire(); await b.corbeille(); await b.defaire();
+        const la = await b.etat();
+        ok(la.places[1] === travail && la.mac.Lune === travail && !(await b.corbeille()).length, `dans une SONG pleine : la place et « Lune » gardent le travail (${await b.message()})`);
+        return b;
+      },
+      // une autre chanson chargée sur le FM-1 pendant que la fenêtre attend
+      async chargee() {
+        const b = await pret([x, y, null], deux);
+        const avant = await b.etat();
+        await choisir(b, 0);
+        await b.surLeFm1([[95, [1, 1]]]);
+        await attendre(7000);
+        await b.trames();
+        await tuile(b, 2, 'B');
+        const la = await b.etat();
+        ok(!(await b.trames()).length && egal(la.places, avant.places) && /a été chargée sur le FM-1 : rien n’est envoyé|vient de changer sur le FM-1/.test(await b.message()), `rien d’envoyé, et c’est dit (${await b.message()})`);
+        return b;
+      },
+      // la chanson joue en SONG et passe d'une boucle à l'autre pendant le choix : B part quand même, ta boucle non
+      async enLecture() {
+        const b = await pret([x, y, null], deux);
+        await b.page.clic('.pl-jouer[data-quoi="chanson"]'); await attendre(1500);
+        const passages = () => b.page.eval(() => window.fm1.ctx.karma.etat.remplacements);
+        const avant = await passages();
+        await b.page.clic('.pt-bouton[aria-label="Autres actions pour la boucle B"]'); await attendre(300);
+        await choisir(b, 2);
+        await b.page.jusqua((v) => window.fm1.ctx.karma.etat.remplacements > v, 20000, avant);
+        await tuile(b, 3, 'A');
+        ok(/L’arrêter et envoyer la boucle B dans SONG 3/.test(await b.question() ?? ''), `la boucle B : demande d’arrêter la lecture (${await b.question() ?? await b.message()})`);
+        await b.page.clic('dialog.confirmation[open]:not(.en-ou) button[value="oui"]'); await b.repos();
+        const la = await b.etat();
+        ok(la.places[2] !== null && la.places[2] === await e(avecBoucle(null, 1, avecTempo(x.parties[1], 172))), `et c’est bien B qui est en SONG 3, au tempo où elle jouait (${await b.message()})`);
+        return b;
+      },
+      // le même fichier pour deux SONG fermées
+      async pareilles() {
+        const b = await pret([x, y, y], deux);
+        const avant = await b.etat();
+        await choisir(b, 0); await tuile(b, 2, 'B');
+        const la = await b.etat();
+        const c = await b.cartes();
+        ok(la.places[1] === await e(avecBoucle(y, 2, x.boucle.objet)) && la.mac.Lune === avant.places[2] && Object.values(la.mac).includes(la.places[1]) && c[2].nom === 'Lune' && c[1].nom !== 'Lune', `SONG 3 garde « Lune » et son fichier, SONG 2 devient une chanson à part (${JSON.stringify([c[1].nom, c[2].nom, Object.keys(la.mac)])})`);
+        await b.defaire();
+        ok(pareil(await b.etat(), avant), `⌘Z remet tout (${JSON.stringify(Object.keys((await b.etat()).mac))})`);
+        return b;
+      },
+    };
+    await Promise.all(Object.entries(cas).map(async ([nom, faire]) => {
+      const b = await faire();
+      ok(!b.page.erreurs.length, `${nom} : aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+    }));
   },
 
   /* ---- Lecture : le mode du moment, et jamais un ordre qui n'est pas passé ---- */

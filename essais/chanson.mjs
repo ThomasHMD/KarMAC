@@ -58,6 +58,7 @@ async function relevé(m) {
   const pistes = [];
   for (let i = 0; i < 4; i++) {
     const longueur = lireV14(await m.brut(CMD.TRACK_PARAM, [i, 29]), 2);
+    const unPas = [24, 12, 6, 3, 8, 4, 48, 96, 192][lireV14(await m.brut(CMD.TRACK_PARAM, [i, 30]), 2)];      // en 24es de temps (core.h, div_units)
     const pas = [];
     for (let k = 0; k < longueur; k++) {
       if (i === 3) {
@@ -69,7 +70,7 @@ async function relevé(m) {
           : p.temps === 'note' && p.notes.length ? { notes: p.notes, liaison: false } : null);
       }
     }
-    pistes.push({ moteur: t[2 + i * 6], preset: t[3 + i * 6], muet: t[2 + i * 6 + 4] === 1, longueur, pas });
+    pistes.push({ moteur: t[2 + i * 6], preset: t[3 + i * 6], muet: t[2 + i * 6 + 4] === 1, longueur, pas, impulsions: longueur * unPas });
   }
   return pistes;
 }

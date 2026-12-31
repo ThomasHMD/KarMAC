@@ -171,6 +171,9 @@ try {
   verifier(await reglage(0) !== 20, `et à l’arrêt le même ⌘Z remet la valeur d’avant (${await reglage(0)})`);
 
   /* ---- WAV piste par piste en mode SONG ---- */
+  // une texture faite de sons USR1 : le Mac ne peut pas la calculer, c'est le FM-1 qui joue
+  await page.eval(async () => { const { karma } = window.fm1.ctx; karma.reglerGlobal(37, 7); karma.reglerGlobal(38, 40); await karma.vider(); });
+  await attendre(400);
   await page.eval(() => { window.fm1.ctx.pont.simuler.essaiWav.passes.length = 0; window.fm1.ctx.pisteParPiste(); });
   await page.jusqua(() => document.querySelector('.wav-attente') === null && !window.fm1.ctx.wavEnSerie, 90000);
   await attendre(500);

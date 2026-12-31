@@ -8,7 +8,7 @@ In orange: what you touch.
 
 ![Three songs, four loops in each](captures/aide-1.en.png)
 
-**“Sauver ici” (save here) copies your loop into A, B, C or D.** “Charger” (load) does the opposite: A, B, C or D replaces your loop.
+**“Sauver ici” (save here) copies your loop into A, B, C or D.** “Charger” (load) does the opposite: A, B, C or D replaces your loop. “Envoyer…” (send) copies your loop into another song.
 
 ## Loop, song or chain?
 

@@ -3,7 +3,7 @@
 // KARMA donne et prend le contenu d'une place tel quel (objets 40 à 42), sans toucher à la chanson ouverte.
 import { ErreurSauvegarde, crc32, emballerProjet } from './karma.js';
 import { PAGE_BLANCHE } from './page-blanche.js';
-import { avecOrdre, lireOrdre } from './chanson.js';
+import { avecOrdre, lireOrdre, nouvelleChanson } from './chanson.js';
 import { octetsCompares, pageBlanche } from './morceaux.js';
 import { deballerOctets, emballerOctets } from './places-format.js';
 
@@ -60,7 +60,21 @@ export function enCommun(a, b) {
   const la = bouclesDe(a).map(empreinteBoucle);
   return bouclesDe(b).map(empreinteBoucle).some((e, i) => e && e !== vierge && la[i] === e);
 }
-export const blanche = (c) => c.parties.every((p) => !p?.len) && empreinteBoucle(c.boucle.objet) === empreinteBoucle(PAGE_BLANCHE.objet);
+// Une boucle où il y a quelque chose : ni une place vide, ni la page blanche.
+export const pleine = (objet) => Boolean(objet?.len) && empreinteBoucle(objet) !== empreinteBoucle(PAGE_BLANCHE.objet);
+export const blanche = (c) => c.parties.every((p) => !p?.len) && !pleine(c.boucle.objet);
+
+// La chanson `c` (null : une nouvelle), où `objet` a pris la lettre de rang `n` (1 à 4). Le reste ne bouge pas, sauf dans une
+// chanson où il n'y avait encore rien : elle s'ouvrira sur cette boucle, à son tempo, et son ordre la joue.
+export function avecBoucle(c, n, objet) {
+  const de = c ?? nouvelleChanson();
+  const parties = de.parties.with(n - 1, { ...objet, id: n + 1 });
+  const neuve = !de.parties.some((p, i) => i !== n - 1 && pleine(p)) && !pleine(de.boucle.objet);
+  return {
+    parties, neuve, boucle: neuve ? { ...de.boucle, objet: { ...objet, id: 0 } } : de.boucle,
+    ordre: de.ordre.blocs.some((b) => pleine(parties[b.partie - 1])) ? de.ordre : { ...de.ordre, blocs: [{ partie: n, mesures: 4 }] },
+  };
+}
 
 // Ce qui a été fait dans une boucle : ses octets qui ne sont plus ceux d'un FM-1 neuf. Retoucher une boucle en garde
 // l'essentiel ; deux boucles sans rapport n'ont presque rien en commun.

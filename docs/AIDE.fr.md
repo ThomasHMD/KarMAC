@@ -8,7 +8,7 @@ En orange : ce que tu touches.
 
 ![Trois chansons, quatre boucles dans chacune](captures/aide-1.fr.png)
 
-**Sauver ici copie ta boucle dans A, B, C ou D.** Charger fait l’inverse : A, B, C ou D remplace ta boucle.
+**Sauver ici copie ta boucle dans A, B, C ou D.** Charger fait l’inverse : A, B, C ou D remplace ta boucle. Envoyer… copie ta boucle dans une autre chanson.
 
 ## Boucle, chanson ou chaîne ?
 

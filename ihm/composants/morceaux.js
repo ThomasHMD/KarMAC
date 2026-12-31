@@ -17,9 +17,10 @@ import {
 import { feuille, griser, h, menage, notesDe, planifier, pret } from './jeu-commun.js';
 import { court, info, lier } from './bulle.js';
 import { LETTRES, carte, creerBande, minutes } from './chanson.js';
+import { choisirOu } from './envoi.js';
 import { cartePlace, points } from './places.js';
 import { memeEmpreinte } from '../karma.js';
-import { blanche, contient, empreinteBoucle, empreinteDe, grandChangement, lirePlace, mettreDansPlace, prolonge, ressemblance, suiteDe } from '../places.js';
+import { avecBoucle, blanche, contient, emballerPlace, empreinteBoucle, empreinteDe, grandChangement, lirePlace, mettreDansPlace, pleine, prolonge, ressemblance, suiteDe } from '../places.js';
 
 const SUITES = { morceau: '.fm1morceau.json', chanson: '.fm1chanson.json' };
 const DEBRANCHE = 'Branche le FM-1.';
@@ -206,6 +207,8 @@ export function monter(racine, ctx) {
       const la = await ou.lire();
       const entier = melange || depart !== null;
       const premier = depart === null;
+      const non = !entier && ou.refus?.(la, laisse);
+      if (non) { dire(non, 'erreur'); return { vide: true }; }      // rien n'a bougé : le ⌘Z suivant défait le geste d'avant
       const dit = await ou.proteger?.(la, melange ? [avant, cible] : [laisse], entier) ?? '';
       depart ??= melange ? cible ?? la : la;
       let pris;
@@ -241,7 +244,8 @@ export function monter(racine, ctx) {
   // Tout ce qui écrit une boucle passe par là. `ou` : lire() -> état, ecrire(état, étatPrésent) -> true si tout est
   // relu identique. fait() et rate : ce qu'on dit après. noms : [avant, après], quand la chanson en cours change.
   // cible : ce qui doit être écrit (ou une fonction de l'état d'avant), pour savoir après un débranchement si tout l'a été.
-  async function operer({ ou, libelle, attente, titreAvant, faire, fait, rate, noms = null, cible = null, unique = false }) {
+  // action : le bouton du message, quand tout s'est bien passé.
+  async function operer({ ou, libelle, attente, titreAvant, faire, fait, rate, noms = null, cible = null, unique = false, action = null }) {
     await auto;                     // la garde automatique finit d'abord
     // l'ordre encore à l'écran part d'abord : l'état d'avant le contient, rien ne se perd
     // (sans attente quand rien n'est en route : le voile se pose tout de suite)
@@ -259,7 +263,7 @@ export function monter(racine, ctx) {
         // relu identique : c'est `cible` qui y est
         const vise = typeof cible === 'function' ? cible(avant) : cible;
         entrer({ ou, libelle, attente, avant, noms, laisse: ok && vise ? ou.calee(vise) : null });
-        if (ok) dire(fait(), 'ok');
+        if (ok) dire(fait(), 'ok', action);
         else dire(`${fait()} Mais le FM-1 n’a pas tout repris à l’identique : écoute avant de continuer. ⌘Z remet l’état d’avant.`, 'erreur');
         return true;
       } catch (erreur) {
@@ -686,7 +690,7 @@ export function monter(racine, ctx) {
       try {
         const photo = await photographier(karma, { bpm: bpmMac() });
         const deja = dejaDans(photo);
-        if (deja) { dire(`Ta boucle est déjà sur le Mac, dans « ${deja} ».`); return; }
+        if (deja) { dire(`Ta boucle est déjà sur le Mac, dans « ${deja} ». Pour la mettre dans une autre chanson : Envoyer.`); return; }
         const nom = numeroter('morceau', 'Boucle');
         ecrit = await ecrireFichier('morceau', nom, photo);
         dire(`« ${nom} » est sur le Mac.`, 'ok');
@@ -1295,6 +1299,149 @@ export function monter(racine, ctx) {
     });
   }
 
+  /* ---- envoyer une boucle dans une autre chanson ---- */
+  // Le fichier est aussi celui de la chanson ouverte, ou d'une autre place que `k` : la chanson de `k` en prend un à elle.
+  const partage = (f, k) => Boolean(f) && (f.nom === courante?.nom || [0, 1, 2].some((j) => j !== k && (places ? places[j].utilisee && ficheDePlace(j)?.nom : rangees[j]?.nom) === f.nom));      // débranché : ce qu'on savait
+  // Une place qui n'est pas ouverte et le fichier du Mac de sa chanson, écrits l'un après l'autre : le Mac a toujours la
+  // même chanson que la place, et ses générateurs, qu'une place ne retient pas.
+  function lieuGarde(k) {
+    const nu = lieu(k);
+    let creee = null;               // le fichier que ce geste a fait naître : défait, il va à la Corbeille
+    async function retirer(sauf) {
+      const nom = creee?.nom;
+      if (!nom || nom === sauf?.nom) return;
+      creee = null;
+      if (liste.some((f) => f.nom === nom)) { await appeler('fichiers.corbeille', { nom }); await relire(); }
+    }
+    return {
+      ...nu,
+      // Ouverte ou retouchée depuis : défaire l'envoi emporterait ce qui y a été fait, dans la place et dans son fichier.
+      refus(la, laisse) {
+        if (k === ouverte) return `${SONG(k)} est ouverte maintenant : rien n’a bougé, ce que tu y fais reste.`;
+        return laisse && !this.pareils(la, laisse) ? `${SONG(k)} a changé depuis : rien n’a bougé, ce que tu y as fait reste.` : '';
+      },
+      async lire() {
+        const la = await nu.lire();
+        const fiche = la.contenu ? ficheDePlace(k) : null;
+        return { ...la, fiche, globaux: surMac(fiche)?.boucle.globaux ?? null };
+      },
+      async ecrire(cible, la) {
+        const ok = await nu.ecrire(cible, la);
+        if (ok) await this.suivre(cible);
+        return ok;
+      },
+      async suivre({ contenu: c, fiche = null, titre = 'Sans titre', globaux = null }) {
+        await relire();
+        if (!c) { await retirer(null); return; }
+        if (k === ouverte || partage(fiche, k)) { await retirer(fiche); return; }      // ce fichier suit une autre chanson
+        // déjà sur le Mac, dans une chanson qui n'est nulle part : c'est elle, pas une deuxième fois la même
+        const jumelle4 = fiche ? null : jumelle(c);
+        const f = liste.find((x) => x.nom === fiche?.nom) ?? (jumelle4 && !partage(jumelle4, k) ? jumelle4 : undefined);
+        const photo = { boucle: { objet: c.boucle.objet, globaux: globaux ?? pageBlanche().globaux }, parties: c.parties, ordre: c.ordre };
+        const mac = surMac(f);
+        let gardee = f && ficheDe(f);
+        if (!memeChanson(mac, photo) || JSON.stringify(mac.boucle.globaux) !== JSON.stringify(photo.boucle.globaux)) {
+          const nom = f?.titre ?? libre('chanson', fiche?.titre ?? titre);
+          const ecrit = await ecrireFichier('chanson', nom, photo, { dans: f?.nom ?? null, sansCorbeille: Boolean(mac) && !grandChangement(photo, mac) });      // une boucle s'en va : l'ancienne version va à la Corbeille
+          gardee = ficheDe({ nom: ecrit, titre: nom });
+          if (!f) creee = gardee;
+        }
+        noter(k, gardee);
+        await retirer(gardee);
+      },
+    };
+  }
+  const nomDe = (i) => (i ? `la boucle ${LETTRES[i - 1]}` : 'ta boucle');
+  const majuscule = (texte) => texte.charAt(0).toUpperCase() + texte.slice(1);
+  const AUTRE_CHARGEE = 'Une autre boucle ou une autre chanson a été chargée sur le FM-1 : rien n’est envoyé. Regarde, puis recommence.';
+  // `montree` : A à D, la boucle qu'on voyait en cliquant. Pas son tempo : jouer la chanson lui donne celui de ta boucle.
+  async function lireSource(i, montree) {
+    if (!i) return photographier(karma, { bpm: bpmMac() });
+    const objet = await lirePartie(karma, i);
+    if (!objet.len || !memeTravail(avecTempo(objet, tempoDe(montree)), montree)) throw new Error(AUTRE_CHARGEE);
+    return { objet, globaux: null };
+  }
+  // `i` : 0 ta boucle, 1 à 4 A à D. C'est une copie : la chanson ouverte ne bouge pas.
+  async function envoyerBoucle(i) {
+    if (!branche()) { dire(DEBRANCHE); return; }
+    if (!places || !boucles[i]) return;
+    if (!pleine(boucles[i])) { dire(`${majuscule(nomDe(i))} est vide : il n’y a rien à envoyer.`); return; }
+    const titres = titresDesPlaces();
+    const vues = places;
+    // La chanson jouée en SONG passe d'une boucle à l'autre dans ta boucle ; A à D, elles, ne bougent pas : on les compare.
+    const [depuis, montree] = [[ouverte, i ? 0 : karma.etat.remplacements], boucles[i]];
+    const ou4 = await choisirOu({
+      titre: `Envoyer ${nomDe(i)} dans une autre chanson`, mot: `Clique l’endroit où la mettre. C’est une copie : ${citee()} ne change pas.`, dans: ouvert() ? menu : document.body,
+      rangs: [0, 1, 2].filter((k) => k !== ouverte).map((k) => ({
+        rang: k, nom: titres[k], illisible: vues[k].utilisee && !vues[k].contenu,
+        boucles: [0, 1, 2, 3].map((n) => { const o = vues[k].contenu?.parties[n]; return pleine(o) ? resumer(o) : null; }),
+      })),
+    });
+    if (ou4 && !memeOrdre(depuis, [ouverte, i ? 0 : karma.etat.remplacements])) {
+      dire(ctx.lecture.joue ? 'Ta boucle a changé pendant la lecture : rien n’est envoyé. Arrête la lecture, puis recommence.' : AUTRE_CHARGEE, 'erreur');
+      return;
+    }
+    if (ou4?.neuve) await envoyerDansNeuve(i, montree);
+    else if (ou4) await envoyerDansPlace(i, montree, ou4.rang, ou4.partie, vues[ou4.rang], titres[ou4.rang]);
+  }
+  async function envoyerDansPlace(i, montree, k, n, vue, titre) {
+    const lettre = LETTRES[n - 1];
+    const remplace = pleine(vue.contenu?.parties[n - 1]);
+    if (!await feuVert({
+      remplace, titre: `Remplacer la boucle ${lettre} de « ${titre} » ?`, joue: `Le FM-1 joue. L’arrêter et envoyer ${nomDe(i)} dans ${SONG(k)} ?`,
+      texte: remplace ? `${lettre} contient une autre boucle. ⌘Z la remet.` : `${lettre} est vide : rien n’est remplacé.`,
+      ok: 'Remplacer', okJoue: remplace ? 'Arrêter et remplacer' : 'Arrêter et envoyer',
+    })) return;
+    const libelle = `Envoyer ${nomDe(i)} dans ${SONG(k)}`;
+    const nu = lieuGarde(k);
+    let source = null;
+    let apres = null;
+    let partagee = null;              // su avant d'écrire : débranché en route, les places ne se lisent plus
+    // lue avec la place : débranché avant la première écriture, il n'y a rien à reprendre
+    const ou = { ...nu, async lire() { source ??= await lireSource(i, montree); return nu.lire(); } };
+    const voulue = (avant) => {
+      apres ??= avecBoucle(avant.contenu, n, source.objet);
+      partagee ??= partage(avant.fiche, k);
+      return { contenu: apres, fiche: partagee ? null : avant.fiche, titre: titre ?? undefined, globaux: apres.neuve && source.globaux ? source.globaux : avant.globaux };
+    };
+    const phrases = () => {
+      const [elle, chanson4] = [tempoDe(source.objet), tempoDe(apres.boucle.objet)];
+      return `${source.globaux ? perdu(source.globaux, lettre) : ''}${elle === chanson4 ? '' : ` ${SONG(k)} est à ${chanson4} BPM : elle y jouera à ce tempo.`}`;
+    };
+    await operer({
+      ou, libelle, attente: `J’envoie ${nomDe(i)} dans ${SONG(k)}…`, titreAvant: `Avant de remplir ${SONG(k)}`, cible: voulue,
+      async faire(avant) {
+        if (k === ouverte || !memeEmpreinte(vue, avant.empreinte)) changeeEntreTemps(k);
+        try { emballerPlace(voulue(avant).contenu); } catch (erreur) { erreur.avantEcriture = true; throw erreur; }
+        // Ce que la place contient reste sur le Mac : son fichier, ou une copie si elle n'en a pas.
+        if (!avant.fiche && avant.contenu) { await copier(avant.contenu, k); avant.fiche = ficheDePlace(k); }
+        return ou.ecrire(voulue(avant), avant);
+      },
+      fait: () => `${majuscule(nomDe(i))} est dans ${SONG(k)}, boucle ${lettre}.${phrases()}`, rate: `${SONG(k)} n’a pas changé.`,
+      action: { libelle: `Ouvrir ${SONG(k)}`, faire: async () => { await ouvrir(); await ouvrirPlace(k); } },      // cliquer le message a fermé la fenêtre
+    });
+  }
+  // Un fichier de plus sur le Mac ; le FM-1 n'est pas touché.
+  async function envoyerDansNeuve(i, montree) {
+    if (!await feuVert({ joue: `Le FM-1 joue. L’arrêter et envoyer ${nomDe(i)} dans une nouvelle chanson ?`, texte: 'Pour tout lire, il faut l’arrêter.', okJoue: 'Arrêter et envoyer' })) return;
+    let ecrit = null;
+    await sousVoile('Je prépare la nouvelle chanson…', async () => {
+      try {
+        const { objet, globaux } = await lireSource(i, montree);
+        const { boucle, parties, ordre: o } = avecBoucle(null, 1, objet);
+        const nom = libre('chanson', 'Sans titre');
+        ecrit = await ecrireFichier('chanson', nom, { boucle: { objet: boucle.objet, globaux: globaux ?? boucle.globaux }, parties, ordre: o });
+        dire(`${majuscule(nomDe(i))} est dans une nouvelle chanson, sur le Mac. Donne-lui un nom, puis mets-la dans une SONG.`, 'ok');
+      } catch (e) {
+        dire(coupee(e) ? 'Le FM-1 a été débranché : rien n’est envoyé.' : `Rien n’est envoyé. ${e.message}`, 'erreur');
+      }
+    });
+    if (!ecrit) return;
+    renomme = recu = ecrit;
+    dessiner();
+    ul.querySelector(`li[data-nom="${CSS.escape(ecrit)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
   async function chargerBoucle(n) {
     const lettre = LETTRES[n - 1];
     const place = await avantEcriture(n);
@@ -1350,7 +1497,7 @@ export function monter(racine, ctx) {
   async function viderTout() {
     if (!await feuVert({
       remplace: true, titre: 'Repartir d’une page blanche ?', joue: 'Le FM-1 joue. L’arrêter et repartir d’une page blanche ?',
-      texte: 'Ta boucle repart à zéro ; les boucles A à D, ce que tu as gardé sur le Mac et les réglages du FM-1 ne bougent pas. ⌘Z remet tout.',
+      texte: `Ta boucle repart à zéro ; les boucles A à D, ce que tu as gardé sur le Mac et les réglages du FM-1 ne bougent pas. ⌘Z remet tout.${places && ouverte !== null && boucles.slice(1).some(pleine) ? ` Tu restes dans ${citee()} : pour une autre chanson, ouvre plutôt une autre SONG dans « Chanson ».` : ''}`,
       ok: 'Tout remettre à zéro', okJoue: 'Arrêter et tout remettre à zéro', danger: true,
     })) return;
     const ou = travail('Page blanche');
@@ -1511,15 +1658,15 @@ export function monter(racine, ctx) {
       type: 'button', class: `btn mini ${classe}`, 'data-geste': quoi, 'data-partie': n, 'aria-label': nom,
       'aria-disabled': branche() ? null : 'true', onclick: faire,
     }, texte);
-    const montre = [connu, branche(), boucles.map((o) => o?.crc ?? 0), resumes.map((r) => r?.bpm), resumes.map((r) => r && sonsDe4(r))];
+    const montre = [connu, branche(), Boolean(places), boucles.map((o) => o?.crc ?? 0), resumes.map((r) => r?.bpm), resumes.map((r) => r && sonsDe4(r))];
     refaireSiChange(cartes, montre, () => boucles.map((objet, i) => {
       const lettre = i ? LETTRES[i - 1] : null;
       const gestes = !i || !connu ? [] : [
         objet && action('ch-charger', 'charger', i, 'Charger', () => chargerBoucle(i), `Charger la boucle ${lettre}`),
         action('mx-ranger-en', 'sauver', i, 'Sauver ici', () => ranger(i), `Sauver ta boucle dans la boucle ${lettre}`),
-        objet && points(`Autres actions pour la boucle ${lettre}`, [{ texte: 'Vider', classe: 'ch-vider', faire: () => viderBoucle(i), nom: `Vider la boucle ${lettre}`, attributs: { 'data-partie': i, 'data-geste': 'vider' } }]),
+        objet && points(`Autres actions pour la boucle ${lettre}`, [places && { texte: 'Envoyer dans une autre chanson…', classe: 'en-envoyer', faire: () => envoyerBoucle(i), nom: `Envoyer la boucle ${lettre} dans une autre chanson`, attributs: { 'data-partie': i } }, { texte: 'Vider', classe: 'ch-vider', faire: () => viderBoucle(i), nom: `Vider la boucle ${lettre}`, attributs: { 'data-partie': i, 'data-geste': 'vider' } }]),
       ].filter(Boolean);
-      if (!i && objet) gestes.push(jouerBoucle, points('Autres actions pour ta boucle', [{ texte: 'La garder seule sur le Mac', classe: 'mx-garder-boucle', faire: garderBoucle }]));
+      if (!i && objet) gestes.push(jouerBoucle, places && action('en-envoyer', 'envoyer', 0, 'Envoyer…', () => envoyerBoucle(0), 'Envoyer ta boucle dans une autre chanson'), points('Autres actions pour ta boucle', [{ texte: 'La garder seule sur le Mac', classe: 'mx-garder-boucle', faire: garderBoucle }]));
       const resume = resumes[i];
       const mienne = (o) => Boolean(o && boucles[0] && memeTravail(o, boucles[0]));
       const marque = i ? (mienne(objet) ? 'C’est ta boucle' : '')
@@ -1576,8 +1723,12 @@ export function monter(racine, ctx) {
     bouge(enleverVides, joue ? 'Arrête la lecture pour changer l’ordre.' : !resteSansVides().length ? 'La chanson garde au moins un bloc : sauve d’abord ta boucle dans A.' : '');
     // « The song keeps one tempo » (arranger_scene.c) : une boucle qui joue est réécrite avec le tempo en cours dès qu'on touche une touche.
     const tempos = [...new Set(ordre.blocs.map((b) => b.partie))].filter((n) => resumes[n]).toSorted().map((n) => [LETTRES[n - 1], resumes[n].bpm]);
-    avisTempo.hidden = new Set(tempos.map((x) => x[1])).size < 2;
-    poserTexte(avisTempo, avisTempo.hidden ? '' : `${listeDe(tempos.map(([lettre, v], i) => `${lettre} ${i ? '' : 'est '}à ${v}${i ? '' : ' BPM'}`))}. Le FM-1 joue toute la chanson à un seul tempo, celui ${tempo?.synchro ? 'du Mac' : 'de ta boucle'}, et peut l’écrire dans A à D. Donne-leur le même.`);
+    const melange = new Set(tempos.map((x) => x[1])).size > 1;
+    // Toutes au même tempo, sauf ta boucle : c'est pourtant le sien que la chanson prendra.
+    const seule = !melange && !tempo?.synchro && resumes[0] && tempos.length && resumes[0].bpm !== tempos[0][1];
+    avisTempo.hidden = !melange && !seule;
+    if (seule) poserTexte(avisTempo, `Le FM-1 joue toute la chanson au tempo de ta boucle : ${resumes[0].bpm} BPM. Pour revenir à ${tempos[0][1]} BPM, charge ${tempos[0][0]}.`);
+    else poserTexte(avisTempo, avisTempo.hidden ? '' : `${listeDe(tempos.map(([lettre, v], i) => `${lettre} ${i ? '' : 'est '}à ${v}${i ? '' : ' BPM'}`))}. Le FM-1 joue toute la chanson à un seul tempo, celui ${tempo?.synchro ? 'du Mac' : 'de ta boucle'}, et peut l’écrire dans A à D. Donne-leur le même.`);
     avisLecture.hidden = !joue;
   }
 

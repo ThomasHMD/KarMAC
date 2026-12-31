@@ -25,7 +25,7 @@ const T = {
     boucles: 'Les boucles, à placer dans ta chanson. Une boucle, c’est tes 4 pistes ensemble.',
     travail: 'Tu travailles toujours ici.',
     ordre: 'Ta chanson joue ça, dans cet ordre. Une boucle peut y revenir.',
-    fin: ['Sauver ici copie ta boucle dans A, B, C ou D.', 'Charger fait l’inverse : A, B, C ou D remplace ta boucle.'],
+    fin: ['Sauver ici copie ta boucle dans A, B, C ou D.', 'Charger fait l’inverse : A, B, C ou D remplace ta boucle. Envoyer… copie ta boucle dans une autre chanson.'],
   },
   // trois façons de jouer : [le nom, ce que dit la machine, ce que fait PLAY, comment on y va, à savoir, le bouton de KarMAC]
   jouer: {
