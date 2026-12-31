@@ -11,7 +11,8 @@ export const NOM_MAX = 60;
 
 // Le projet : 8 octets, puis ses globaux sur 16 bits, puis les pistes (project.c, project_t).
 const GLOBAUX = 8;
-const PISTE = { debut: 76, taille: 934, moteur: 132 };
+const PISTE = { debut: 76, taille: 934, reglages: 106, moteur: 132 };
+const P_E0 = 63;                     // le premier des huit réglages du moteur
 const CHOISIE = 72;                  // l'octet de la piste choisie (project_t, sel)
 const TEMPO = 0;
 // Ces globaux sont dans le projet, mais la machine garde les siens (proj_apply) : OUT, SYNC, IN, PART, LOAD, SAVE.
@@ -62,14 +63,14 @@ export function avecTempo(objet, bpm) {
   vue.setInt16(GLOBAUX + 2 * TEMPO, bpm, true);
   return emballerProjet(new Uint8Array(vue.buffer, vue.byteOffset, vue.byteLength), objet.id);
 }
-// Le moteur et le son d'usine de départ des trois synthés : [{moteur, preset}].
-export function sonsDe(objet) {
-  const vue = vueDe(objet);
-  return [0, 1, 2].map((t) => {
-    const i = PISTE.debut + t * PISTE.taille + PISTE.moteur;
-    return { moteur: vue.getUint8(i), preset: vue.getUint8(i + 1) };
-  });
+// Le moteur d'une piste, son son d'usine de départ et les réglages du moteur, numérotés comme sur la machine.
+export function sonDe(vue, t) {
+  const a = PISTE.debut + t * PISTE.taille;
+  const params = Object.fromEntries(Array.from({ length: 8 }, (_, k) => [P_E0 + k, vue.getInt16(a + PISTE.reglages + 2 * k, true)]));
+  return { moteur: vue.getUint8(a + PISTE.moteur), preset: vue.getUint8(a + PISTE.moteur + 1), params };
 }
+// Ceux des trois synthés.
+export const sonsDe = (objet) => { const vue = vueDe(objet); return [0, 1, 2].map((t) => sonDe(vue, t)); };
 // Ce qui, dans un morceau, ne tient pas dans une partie A à D et s'entend : 'générateurs', 'sens de lecture'.
 export function horsPartie(globaux) {
   const { communs, pistes } = trierGlobaux(globaux);

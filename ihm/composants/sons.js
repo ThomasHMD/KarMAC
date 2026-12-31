@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Le navigateur de sons d'une piste : sons d'usine et de la machine (noms complets), recherche, moteur,
 // copie des réglages vers une autre piste, rangement dans les 32 emplacements de la machine.
+import { cleEnJeu, sonsUsine } from '../sons-dx.js';
 import { apresSaisie, refaireSiChange } from '../texte.js';
 import { COULEURS, feuille, h, menage, pret } from './jeu-commun.js';
 
-const CATEGORIES = { BASS: 'Basse', LEAD: 'Lead', PAD: 'Nappe', KEYS: 'Clavier', PLUCK: 'Pincé', BELL: 'Cloche', PERC: 'Percussion', FX: 'Effet', DRUM: 'Batterie', STRING: 'Cordes', ORGAN: 'Orgue', BRASS: 'Cuivres', ARP: 'Arpège', VOX: 'Voix' };
+const CATEGORIES = { BASS: 'Basse', LEAD: 'Lead', PAD: 'Nappe', KEYS: 'Clavier', PLUCK: 'Pincé', PLCK: 'Pincé', STAB: 'Stab', BELL: 'Cloche', PERC: 'Percussion', FX: 'Effet', DRUM: 'Batterie', STRING: 'Cordes', ORGAN: 'Orgue', ORGN: 'Orgue', BRASS: 'Cuivres', ARP: 'Arpège', VOX: 'Voix' };
 const titre = (m) => (m ? m.charAt(0) + m.slice(1).toLowerCase() : '');
 const plat = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const u = (n) => `U${String(n + 1).padStart(2, '0')}`;
@@ -61,10 +62,11 @@ export function monter(racine, ctx) {
       }));
     }
     const moteur = karma.etat.machine.moteurs[moteurVu];
-    const usine = (karma.etat.sons[moteurVu]?.presets ?? []).map((brut, n) => ({
-      cle: `f${n}`, nom: nomUsine(moteurVu, n), sorte: CATEGORIES[cat.MOTEURS[moteur]?.sons?.[n]?.categorie] ?? '', genre: 'usine', n, brut,
-      courant: p.moteur === moteurVu && p.preset === n,
-    })).filter((s) => s.brut !== '-');
+    const enJeu = p.moteur === moteurVu && cleEnJeu(karma, p);
+    const usine = sonsUsine(karma, moteurVu).map((s) => ({
+      ...s, genre: 'usine', courant: s.cle === enJeu, nom: s.nom ?? nomUsine(moteurVu, s.n),
+      sorte: [CATEGORIES[s.banque ? s.categorie : cat.MOTEURS[moteur]?.sons?.[s.n]?.categorie], s.banque && `DX7 ${s.banque}`].filter(Boolean).join(' · '),
+    }));
     const perso = utilisateur.filter((s) => s.utilise && s.moteur === moteurVu)
       .map((s) => ({ cle: `u${s.emplacement}`, nom: s.nom, sorte: `Machine ${u(s.emplacement)}`, genre: 'machine', n: s.emplacement, courant: false }));
     return [...usine, ...perso];
@@ -78,8 +80,8 @@ export function monter(racine, ctx) {
         const t = piste;
         await annulable('Kit de batterie', () => karma.regler(t, id, s.n));
       } else if (s.genre === 'usine') {
-        if (ctx.changerSon) await ctx.changerSon(piste, moteurVu, s.n);
-        else await annulable(`Son de la piste ${piste + 1}`, () => karma.choisirSon(piste, moteurVu, s.n));
+        if (ctx.changerSon) await ctx.changerSon(piste, moteurVu, s.n, s.reglages);
+        else await annulable(`Son de la piste ${piste + 1}`, () => karma.choisirSon(piste, moteurVu, s.n, s.reglages));
       } else {
         const t = piste;
         await annulable(`Son de la piste ${t + 1}`, () => karma.chargerUtilisateur(t, s.n));
@@ -193,7 +195,7 @@ export function monter(racine, ctx) {
     const choisiAvant = emplacement.value;
     emplacement.replaceChildren(...utilisateur.map((s) => h('option', { value: s.emplacement }, `${u(s.emplacement)} · ${s.utilise ? s.nom : 'libre'}`)));
     emplacement.value = choisiAvant || String(utilisateur.find((s) => !s.utilise)?.emplacement ?? 0);
-    if (document.activeElement !== nomRange && !nomRange.dataset.tape) nomRange.value = (cat.nomSon(cat.moteur(piste), p.preset) ?? '').slice(0, 12);
+    if (document.activeElement !== nomRange && !nomRange.dataset.tape) nomRange.value = (cat.nomSon(cat.moteur(piste), p.preset, p.params) ?? '').slice(0, 12);
   }
 
   // Flèches : passer au son voisin ET le choisir.
@@ -208,13 +210,14 @@ export function monter(racine, ctx) {
     suivant.focus();
     suivant.click();
   });
-  m.ecouter(recherche, 'input', dessiner);
+  m.ecouter(recherche, 'input', () => { ul.scrollTop = 0; dessiner(); });      // les résultats se lisent du premier
   m.ecouter(recherche, 'keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); ul.querySelector('[tabindex="0"]')?.focus(); } });
   m.ecouter(nomRange, 'input', () => { nomRange.dataset.tape = '1'; });
   m.ecouter(nomRange, 'keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); apresSaisie(boite); } });
-  m.ajouter(karma.sur('change', ({ portee }) => {
+  m.ajouter(karma.sur('change', ({ portee, piste: t, id }) => {
     if (portee === 'connexion') { if (!karma.etat.connecte) boite.close(); return; }
-    if (portee === 'tout' || portee === 'son') dessiner();
+    // MODEL et HARM changent de son DX7
+    if (portee === 'tout' || portee === 'son' || (portee === 'param' && t === piste && id >= karma.etat.machine.pE0)) dessiner();
   }));
 
   function ouvrir(p = choix.piste, ancre = null) {

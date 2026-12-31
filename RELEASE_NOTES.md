@@ -1,18 +1,16 @@
-# v2.6.0: send a loop to another song / envoyer une boucle dans une autre chanson
+# v2.7.0: 96 DX7 sounds by name / 96 sons DX7 par leur nom
 
 *🇫🇷 Version française plus bas.*
 
-**Send a loop to another song**
+**96 DX7 sounds, by name**
 
-- You made a loop in the wrong song? In the song window ("Chanson"), click **Envoyer…** (send) on your loop, then click where it goes: SONG 1, 2 or 3, and A, B, C or D. Loops A to D can be sent too, from their "…" menu
-- It is a copy: the song you are working on does not change and stays open
-- If there is already a loop there, the app asks before replacing it. ⌘Z takes it back, on the FM-1 and on the Mac, as long as you have not worked in that song since
-- The three songs are taken? **Nouvelle chanson** (new song) makes one on the Mac
-- The app now tells you when your loop and loops A to D have different tempos, because the FM-1 plays the whole song at the tempo of your loop
+- KARMA hides 96 DX7 sounds in track 3 (PLAITS): electric pianos, basses, bells, strings, organs. Until now you had to load DX BANK A, B or C, then turn HARM without knowing what you were on
+- The sound list of track 3 now shows each one by its name. One click sets the bank and the knob, one ⌘Z takes it back. Type "dx7" to see only these
+- Turn HARM on the FM-1 and the name follows in the app. As always in KARMA, you hear the new sound on the next note
 
-**Envoyer…** needs a KARMA that opens SONG 1 to 3 over USB (see Limits in the README).
+**Also**
 
-Back up your FM-1 first all the same.
+- A Roland MC-101 plugged into the same Mac is now ignored. Without a MiniLab, the app took it for your keyboard and sent its notes to the FM-1
 
 Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Tools).
 
@@ -20,14 +18,14 @@ Source only: build it with `./installer.sh` (macOS 15 or later, Command Line Too
 
 ## 🇫🇷 En français
 
-**Envoyer une boucle dans une autre chanson**
+**96 sons DX7, par leur nom**
 
-- Tu as fait une boucle dans la mauvaise chanson ? Dans la fenêtre Chanson, clique **Envoyer…** sur ta boucle, puis l'endroit où la mettre : SONG 1, 2 ou 3, et A, B, C ou D. Les boucles A à D s'envoient aussi, depuis leur menu « … »
-- C'est une copie : la chanson où tu travailles ne change pas et reste ouverte
-- S'il y a déjà une boucle à cet endroit, l'appli demande avant de la remplacer. ⌘Z la remet, sur le FM-1 et sur le Mac, tant que tu n'as pas travaillé dans cette chanson depuis
-- Les trois places sont prises ? **Nouvelle chanson** en crée une sur le Mac
-- L'appli dit maintenant quand ta boucle et les boucles A à D n'ont pas le même tempo, parce que le FM-1 joue toute la chanson au tempo de ta boucle
+- KARMA cache 96 sons DX7 sur la piste 3 (PLAITS) : pianos électriques, basses, cloches, cordes, orgues. Jusqu'ici il fallait charger DX BANK A, B ou C, puis tourner HARM sans savoir sur quoi on était
+- La liste des sons de la piste 3 montre maintenant chacun par son nom. Un clic règle la banque et le bouton, un ⌘Z annule. Tape « dx7 » pour ne voir qu'eux
+- Tourne HARM sur le FM-1 : le nom suit dans l'appli. Comme toujours dans KARMA, le nouveau son s'entend à la note suivante
 
-**Envoyer…** demande un KARMA qui ouvre SONG 1 à 3 à l'USB (voir Limites dans le README).
+**Aussi**
 
-Sauvegarde quand même ton FM-1 d'abord.
+- Une Roland MC-101 branchée sur le même Mac est maintenant ignorée. Sans MiniLab, l'appli la prenait pour ton clavier et envoyait ses notes au FM-1
+
+Sources seulement : à compiler avec `./installer.sh` (macOS 15 ou plus récent, Command Line Tools).

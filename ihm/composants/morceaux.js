@@ -1588,7 +1588,7 @@ export function monter(racine, ctx) {
 
   const NUMEROS = new Map(Object.entries(ctx.cat.MOTEURS).filter(([, x]) => x.numero !== null).map(([cle, x]) => [x.numero, cle]));
   // Un moteur hors catalogue (SAMPLE) : le nom que la machine donne à son son.
-  const nomSon = ({ moteur, preset }) => ctx.cat.nomSon(NUMEROS.get(moteur), preset) ?? karma.etat.sons?.[moteur]?.presets[preset] ?? 'son inconnu';
+  const nomSon = ({ moteur, preset, params }) => ctx.cat.nomSon(NUMEROS.get(moteur), preset, params) ?? karma.etat.sons?.[moteur]?.presets[preset] ?? 'son inconnu';
   const nomKit = (kit) => ctx.cat.param('piste', KIT, 'BATTERIE', 3)?.valeurs?.find((v) => v.v === kit)?.libelle ?? 'Batterie';
   const sonsDe4 = (resume) => resume.pistes.map((p, t) => (t === 3 ? nomKit(p.kit) : nomSon(p)));
 

@@ -9,6 +9,9 @@ func nomMidi(_ o: MIDIObjectRef) -> String {
     return s?.takeRetainedValue() as String? ?? ""
 }
 
+/// La Roland MC-101 n'est pas une sortie pour le son du FM-1, et choisie comme clavier elle lui enverrait sa séquence.
+func autreMachine(_ nom: String) -> Bool { nom.localizedCaseInsensitiveContains("MC-101") }
+
 func maintenantNs() -> Double { Double(AudioConvertHostTimeToNanos(AudioGetCurrentHostTime())) }
 
 // MARK: - Protocole de l'éditeur KARMA (F0 7D 46 4C <cmd> … F7)
@@ -108,7 +111,7 @@ final class Midi {
 
     static func claviers() -> [String] {
         (0..<MIDIGetNumberOfSources()).map { nomMidi(MIDIGetSource($0)) }.filter { n in
-            !n.isEmpty && !["FM-1", "IAC", "MCU", "ALV", "DIN THRU", "Réseau", "Network"].contains { n.localizedCaseInsensitiveContains($0) }
+            !n.isEmpty && !autreMachine(n) && !["FM-1", "IAC", "MCU", "ALV", "DIN THRU", "Réseau", "Network"].contains { n.localizedCaseInsensitiveContains($0) }
         }
     }
     static func estMiniLab(_ nom: String) -> Bool { nom.localizedCaseInsensitiveContains("minilab") }

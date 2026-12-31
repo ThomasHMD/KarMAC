@@ -2,6 +2,7 @@
 // La carte d'une piste : mute, son (navigateur, précédent, suivant), les huit réglages du moteur en arcs,
 // volume, panoramique, filtre, envois, témoin de notes. La batterie a ses seize voies à la place des arcs.
 import { image } from '../image.js';
+import { cleEnJeu, sonsUsine } from '../sons-dx.js';
 import { VOIES_BATTERIE, PISTE_BATTERIE } from '../karma.js';
 import { poserTexte } from '../texte.js';
 import { elt } from './reglage.js';
@@ -112,12 +113,13 @@ export function monter(racine, ctx) {
       t.fin();
       return;
     }
-    const noms = karma.etat.sons[p.moteur]?.presets ?? [];
-    for (let k = 1; k <= noms.length; k++) {
-      const n = (p.preset + sens * k + noms.length * k) % noms.length;
-      if (noms[n] && noms[n] !== '-') { ctx.changerSon(i, p.moteur, n); return; }
-    }
-    dire('Aucun autre son pour ce moteur.');
+    const sons = sonsUsine(karma, p.moteur);                 // la même liste que la fenêtre des sons
+    if (!sons.length) { dire('Aucun autre son pour ce moteur.'); return; }
+    const la = sons.findIndex((s) => s.cle === cleEnJeu(karma, p));
+    // hors de la liste (une banque DX7 dont le modèle a changé) : ses voisins
+    const de = la >= 0 ? la : sons.filter((s) => s.n < p.preset).length - (sens > 0 ? 1 : 0);
+    const { n, reglages } = sons[(de + sens + sons.length) % sons.length];
+    ctx.changerSon(i, p.moteur, n, reglages);
   };
   prec.addEventListener('click', () => pas(-1));
   suiv.addEventListener('click', () => pas(1));
@@ -145,7 +147,7 @@ export function monter(racine, ctx) {
       lier(sous, 'moteur-batterie', { bouton: false });
       racine.querySelectorAll('.pad').forEach((b) => b.setAttribute('aria-pressed', String(choix.voie === Number(b.dataset.voie))));
     } else {
-      poserTexte(nom, !p ? '—' : ctx.hasard.tire(i) ? 'Au hasard' : cat.nomSon(m, p.preset) ?? karma.nomSon(i));
+      poserTexte(nom, !p ? '—' : ctx.hasard.tire(i) ? 'Au hasard' : cat.nomSon(m, p.preset, p.params) ?? karma.nomSon(i));
       poserTexte(sous, `${titre(m)}${p?.muet ? ' · Muet' : ''}${p?.solo ? ' · Solo' : ''}`);
       const id = `moteur-${m.toLowerCase()}`;
       lier(sous, id, { bouton: false });

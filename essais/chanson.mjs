@@ -70,7 +70,9 @@ async function relevé(m) {
           : p.temps === 'note' && p.notes.length ? { notes: p.notes, liaison: false } : null);
       }
     }
-    pistes.push({ moteur: t[2 + i * 6], preset: t[3 + i * 6], muet: t[2 + i * 6 + 4] === 1, longueur, pas, impulsions: longueur * unPas });
+    const params = {};
+    for (let id = 63; id < 71; id++) params[id] = lireV14(await m.brut(CMD.TRACK_PARAM, [i, id]), 2);          // les réglages du moteur
+    pistes.push({ moteur: t[2 + i * 6], preset: t[3 + i * 6], params, muet: t[2 + i * 6 + 4] === 1, longueur, pas, impulsions: longueur * unPas });
   }
   return pistes;
 }

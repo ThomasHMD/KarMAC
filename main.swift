@@ -59,7 +59,7 @@ func porteNomFM1(_ a: Appareil) -> Bool { a.nom.uppercased().contains("FM-1") }
 func estFM1(_ a: Appareil) -> Bool { a.entrees > 0 && porteNomFM1(a) }
 /// Jamais une sortie du relais : KARMA 3.2 est aussi une enceinte du Mac (USB, et « KARMA FM-1 » en Bluetooth), que
 /// macOS peut montrer à part, sans entrée ; y renvoyer son propre son bouclerait.
-func sortiePossible(_ a: Appareil) -> Bool { a.sorties > 0 && !porteNomFM1(a) }
+func sortiePossible(_ a: Appareil) -> Bool { a.sorties > 0 && !porteNomFM1(a) && !autreMachine(a.nom) }
 
 // MARK: - Relais temps réel
 
@@ -412,7 +412,10 @@ final class Appli: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var synchro: Bool { !capture && reglages.object(forKey: "synchro") as? Bool ?? !dev }
-    private var clavierChoisi: String { reglages.string(forKey: "clavier") ?? (dev ? "-" : "") }
+    private var clavierChoisi: String {
+        let c = reglages.string(forKey: "clavier") ?? (dev ? "-" : "")
+        return autreMachine(c) ? "" : c             // choisie avant la 2.7.0
+    }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         activite = ProcessInfo.processInfo.beginActivity(
@@ -984,6 +987,7 @@ let args = CommandLine.arguments
 if args.count > 2, args[1] == "--icone" { icone(args[2]); exit(0) }
 if args.count > 2, args[1] == "--pilote" { exit(Pilote.commander(args[2], args.count > 3 ? args[3] : "")) }
 if args.count > 1, args[1] == "--essai-midi" { exit(essaiMidi()) }
+if args.count > 1, args[1] == "--essai-machines" { exit(essaiMachines()) }
 if args.count > 1, args[1] == "--essai-file" { exit(essaiFile()) }
 if args.count > 1, args[1] == "--essai-sync" { exit(essaiSync()) }
 if args.count > 1, args[1] == "--faux-fm" { exit(fauxFm()) }

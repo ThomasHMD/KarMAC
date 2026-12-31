@@ -223,7 +223,7 @@ export function monter(racine, ctx) {
 
   // La date et les sons des quatre pistes : de quoi reconnaître la sauvegarde sans la renommer.
   function nomPropose() {
-    const sons = karma.etat.pistes.map((p, i) => (i < 3 && ctx.cat.nomSon(ctx.cat.moteur(i), p.preset)) || karma.nomSon(i));
+    const sons = karma.etat.pistes.map((p, i) => (i < 3 && ctx.cat.nomSon(ctx.cat.moteur(i), p.preset, p.params)) || karma.nomSon(i));
     return `${horodatage()} · ${sons.join(', ')}`.replace(/[/\\:]/g, '-').slice(0, 96).trim();
   }
 
@@ -415,7 +415,7 @@ export function monter(racine, ctx) {
     if (!pret(ctx)) return;
     await exclusif(async () => {
       const son = karma.exporterSon(choix.piste);
-      const nom = `Son ${ctx.cat.nomSon(ctx.cat.moteur(choix.piste), son.preset) ?? son.nom} (piste ${choix.piste + 1}) ${horodatage()}`;
+      const nom = nomDuSon(son);
       const r = await appeler('fichiers.ecrire', { nom: `${nom}.fm1son.json`, contenu: { ...son, fm1: { nom, note: '', automatique: false } } });
       await relire();
       ouvert = { nom: r.nom, quoi: 'renommer' };
@@ -457,7 +457,7 @@ export function monter(racine, ctx) {
       await exporter(complet, `${nom}.json`);
     });
   }
-  const nomDuSon = (son) => `Son ${ctx.cat.nomSon(ctx.cat.moteur(choix.piste), son.preset) ?? son.nom} (piste ${choix.piste + 1}) ${horodatage()}`;
+  const nomDuSon = (son) => `Son ${ctx.cat.nomSon(ctx.cat.moteur(choix.piste), son.preset, son.params) ?? son.nom} (piste ${choix.piste + 1}) ${horodatage()}`;
   async function exporterSonPiste() {
     if (!pret(ctx)) { ctx.dire('Branche le FM-1 pour exporter.', 'erreur'); return; }
     await exclusif(async () => {

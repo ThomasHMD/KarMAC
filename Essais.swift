@@ -112,6 +112,26 @@ func fauxFm() -> Int32 {
 
 private func tourner(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
+/// Une MC-101 branchée n'est ni le clavier ni la sortie. La vraie si elle est là, sinon un port à son nom ; rien ne lui est envoyé.
+func essaiMachines() -> Int32 {
+    var c = MIDIClientRef(), mc = MIDIEndpointRef(), touches = MIDIEndpointRef()
+    MIDIClientCreateWithBlock("essai machines" as CFString, &c) { _ in }
+    func sources() -> [String] { (0..<MIDIGetNumberOfSources()).map { nomMidi(MIDIGetSource($0)) } }
+    let vraie = sources().contains(where: autreMachine)
+    if !vraie { MIDISourceCreateWithProtocol(c, "MC-101" as CFString, ._1_0, &mc) }
+    let seule = (Midi.claviers(), Midi.automatique())
+    MIDISourceCreateWithProtocol(c, "KeyStep essai" as CFString, ._1_0, &touches)
+    let avec = (Midi.claviers(), Midi.automatique())
+    let vue = sources().contains(where: autreMachine)
+    let tous = appareils(), sons = tous.filter { autreMachine($0.nom) }, sorties = tous.filter(sortiePossible)
+    MIDIClientDispose(c)
+    let ok = vue && !seule.0.contains(where: autreMachine) && !(seule.1.map(autreMachine) ?? false)
+        && avec.0.contains("KeyStep essai") && !avec.0.contains(where: autreMachine)
+        && !sorties.contains { autreMachine($0.nom) } && !sorties.isEmpty
+    print("MC-101 \(vraie ? "branchée" : "simulée"), seule : clavier \(seule.1 ?? "aucun") | avec un KeyStep : \(avec.1 ?? "aucun") | son : \(sons.isEmpty ? "pas de MC-101" : "MC-101 à \(sons[0].sorties) sorties"), proposées \(sorties.map(\.nom)) | \(ok ? "OK" : "ÉCHEC")")
+    return ok ? 0 : 1
+}
+
 /// Faux clavier et faux FM-1 : filtre des notes et régularité de l'horloge.
 func essaiMidi() -> Int32 {
     var c = MIDIClientRef(), src = MIDIEndpointRef(), dst = MIDIEndpointRef()

@@ -4,7 +4,7 @@
 import { ErreurSauvegarde, TAILLE_PROJET, controlerProjet, crc32, emballerProjet } from './karma.js';
 import {
   NOM_MAX, arretee, controlerMorceau, ecrireGlobaux, lireGlobaux, memeTravail, pageBlanche, pareils, photographier, sauvegarde, tempoDe,
-  avecTempo, texte,
+  avecTempo, sonDe, texte,
 } from './morceaux.js';
 
 export const FORMAT = 'fm1-chanson';
@@ -54,7 +54,7 @@ export function avecOrdre(objet1, ordre) {
 /* ---------------------------------------------------------------- ce que contient une boucle */
 
 // project_t : 8 octets, 32 globaux, 4 octets, puis 4 pistes de 934 octets (proj_trk_t).
-const PISTE = { debut: 76, taille: 934, kit: 106, moteur: 132, pas: 134, pasTaille: 10 };
+const PISTE = { debut: 76, taille: 934, kit: 106, pas: 134, pasTaille: 10 };
 const P_SLEN = 29;
 const P_SDIV = 30;
 const P_MUTE = 40;
@@ -84,7 +84,7 @@ export function resumer(objet) {
       return temps === 0 && n ? { notes: Array.from(d.subarray(p, p + n)), liaison: false } : null;
     });
     return {
-      moteur: d[a + PISTE.moteur], preset: d[a + PISTE.moteur + 1], muet: param(P_MUTE) !== 0, longueur, pas, impulsions,
+      ...sonDe(vue, t), muet: param(P_MUTE) !== 0, longueur, pas, impulsions,
       ...(t === 3 && { kit: vue.getInt16(a + PISTE.kit, true) }),
     };
   });

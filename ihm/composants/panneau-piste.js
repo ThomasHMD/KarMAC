@@ -2,6 +2,7 @@
 // Le panneau de la piste choisie : synthé (enveloppe, LFO, voix, arpège, gamme, Slicer, insert, séquence,
 // générateurs) ou batterie (son HEX, générateur, Slicer, insert, séquence).
 import { CMD, PISTE_BATTERIE, v14 } from '../karma.js';
+import { sonDxEnJeu } from '../sons-dx.js';
 import { elt } from './reglage.js';
 import { monter as enveloppe } from './enveloppe.js';
 import { monter as lfo } from './lfo.js';
@@ -70,7 +71,9 @@ export function monter(racine, ctx) {
   court(usine, 'Remet tous les réglages de cette piste à ceux du son d’usine. S’annule.');
   usine.addEventListener('click', () => {
     const p = karma.etat.pistes[choix.piste];
-    if (p && !p.batterie) ctx.changerSon(p.index, p.moteur, p.preset);
+    if (!p || p.batterie) return;
+    const dx = sonDxEnJeu(karma, p.moteur, p.preset, p.params);       // le son DX7 en jeu, pas le premier de sa banque
+    ctx.changerSon(p.index, p.moteur, dx?.n ?? p.preset, dx?.reglages);
   });
   const corps = elt('div', 'cols');
   let son = null;                 // vue batterie : le groupe « Son HEX » et ses quatre suivants
@@ -231,7 +234,7 @@ export function monter(racine, ctx) {
   function entete() {
     const i = choix.piste;
     const p = karma.etat.pistes[i];
-    const nom = !p ? '' : batterie ? 'Batterie' : cat.nomSon(cat.moteur(i), p.preset) ?? karma.nomSon(i);
+    const nom = !p ? '' : batterie ? 'Batterie' : cat.nomSon(cat.moteur(i), p.preset, p.params) ?? karma.nomSon(i);
     titre.textContent = `Piste ${i + 1}${nom ? ` · ${nom}` : ''}`;
     usine.disabled = !karma.etat.connecte;
   }
@@ -239,6 +242,7 @@ export function monter(racine, ctx) {
   const fin1 = karma.sur('change', ({ portee, piste, id }) => {
     if (portee === 'tout' || portee === 'son' || portee === 'connexion') { entete(); kit(); }
     else if (portee === 'param' && piste === PISTE_BATTERIE && id === idKit()) kit();
+    else if (portee === 'param' && piste === choix.piste && id >= karma.etat.machine.pE0) entete();      // un autre son DX7
   });
   choix.addEventListener('change', (e) => {
     if (e.detail.quoi === 'piste' && (choix.piste === PISTE_BATTERIE) !== batterie) construire();

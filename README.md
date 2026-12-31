@@ -37,6 +37,7 @@ cd KarMAC
 
 - **All settings**, synchronised both ways, with a tooltip on each ([list](docs/PARAMETRES.md), French). ⌘Z undoes.
 - **Random** on each track: a random but playable sound, tried first in a simulated KARMA. The sequence does not move. On the drums it picks another factory kit.
+- **96 DX7 sounds by name**: KARMA hides them in track 3, behind DX BANK A, B and C and the HARM knob. The sound list shows each one by its name (E.PIANO 1, SITAR, STRINGS 2…); one click sets the bank and the knob, and the name follows when you turn HARM on the FM-1.
 - **Live sequencer**: three synth tracks and drums, pads, recording from a MIDI keyboard. Drag a note to move it, Option-drag or ⌘D to duplicate it, pull its edge to change its length. **Several notes at once**: the select button ("Sélectionner"), or ⌘-drag, then move, copy or delete them together.
 - **Key and scale** of the song, with optional transposition. **Space** starts and stops playback; **LOOP | SONG**, next to the play button, picks what it plays: your loop or the whole song.
 - **Songs** ("Chanson"): the three songs of the FM-1, SONG 1 to 3, open in one click, and the one you leave is kept by itself (this needs a KARMA that opens them over USB, see [Limits](#limits)). See what loops A to D contain, load, store or empty them, send a loop to another song, set their order and length with the mouse, and keep whole songs on the Mac, as many as you want. A **blank page** ("Page blanche") starts over, and one ⌘Z takes it back.

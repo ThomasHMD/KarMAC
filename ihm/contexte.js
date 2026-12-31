@@ -11,7 +11,8 @@
 //       sansEffet(entree, piste?) -> raison | null
 //       partiel(entree, piste?) -> raison | null
 //       moteur(piste) -> 'ACID' | 'JUNO' | 'ELEMENTS' | 'PLAITS' | 'BATTERIE' | …
-//       nomSon(moteur, preset) -> texte, PARAMETRES, PAR_CLE, MOTEURS, MOTIFS_SLICER, TABLES, GROUPES
+//       nomSon(moteur, preset, params?) -> texte            // avec les réglages de la piste : celui du son DX7 (sons-dx.js)
+//       PARAMETRES, PAR_CLE, MOTEURS, MOTIFS_SLICER, TABLES, GROUPES
 //     },
 //     choix,      // EventTarget : piste (0..3), pas (0..63|null), voie (0..15) ; choisirPiste(i), choisirPas(i),
 //                 // choisirVoie(i) ; événement 'change' {detail: {quoi: 'piste'|'pas'|'voie'|'plusieurs'|'lot'}}
@@ -32,6 +33,7 @@ import * as C from './catalogue.js';
 import { creerLecture } from './lecture.js';
 import { creerEffets } from './effets.js';
 import { transaction as transactionKarma } from './histoire.js';
+import { sonDxEnJeu } from './sons-dx.js';
 
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const virgule = (x) => String(x).replace('.', ',');
@@ -163,7 +165,7 @@ function catalogue(karma, choix) {
       return dependance(entree, piste, 'sans effet');
     },
     partiel: (entree, piste = choix.piste) => dependance(entree, piste, 'partiel') ?? dependance(entree, piste, 'suit'),
-    nomSon: (m, preset) => C.MOTEURS[m]?.sons?.[preset]?.nom ?? null,
+    nomSon: (m, preset, params) => sonDxEnJeu(karma, karma.etat.machine?.moteurs.indexOf(m), preset, params)?.nom ?? C.MOTEURS[m]?.sons?.[preset]?.nom ?? null,
   };
 }
 

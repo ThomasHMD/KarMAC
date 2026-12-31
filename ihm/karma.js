@@ -1421,16 +1421,18 @@ export class Karma {
     await this.#lireGlobaux();
   }
 
-  // Moteur et son d'usine d'une piste de synthé (la séquence, le mix et la tonalité restent).
-  async choisirSon(piste, moteur, preset) {
+  // Moteur et son d'usine d'une piste de synthé (la séquence, le mix et la tonalité restent). `reglages` rend ceux à poser
+  // aussitôt, [[id, valeur], …], une fois le moteur décrit (sons-dx.js) : sans attendre, une note jouerait le son sans eux.
+  async choisirSon(piste, moteur, preset, reglages) {
     this.#pret();
     if (piste === PISTE_BATTERIE) throw new RangeError('la batterie se change par son kit');
     if (this.etat.selection !== piste) await this.#choisirBrut(piste);
     const r = await this.#demander(CMD.PRESET, [moteur, preset]);
     Object.assign(this.etat.pistes[piste], { moteur: r[0], preset: r[1] });
-    this.#change('son', { piste, valeur: { moteur: r[0], preset: r[1] }, origine: 'ecran' });
     await this.#lirePistes();
     await this.#lireDescMoteurs();
+    this.#change('son', { piste, valeur: { moteur: r[0], preset: r[1] }, origine: 'ecran' });
+    if (reglages) await Promise.all(reglages().map(([id, v]) => this.regler(piste, id, v)));
     await this.#lireParams();
     this.#change('tout', { piste });
   }

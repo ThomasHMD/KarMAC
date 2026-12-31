@@ -71,10 +71,10 @@ const piloter = creerPilote(ctx);
 ctx.tableau = creerTableau(ctx);
 ctx.composants = { slicer: (await charger('slicer')) ?? absent('Slicer') };
 
-ctx.changerSon = async (piste, moteur, preset) => {
+ctx.changerSon = async (piste, moteur, preset, reglages) => {
   if (!karma.etat.pistes[piste]) return;
   try {
-    await ctx.transaction(`Son de la piste ${piste + 1}`, () => karma.choisirSon(piste, moteur, preset));
+    await ctx.transaction(`Son de la piste ${piste + 1}`, () => karma.choisirSon(piste, moteur, preset, reglages));
   } catch (erreur) { ctx.dire(erreur.message, 'erreur'); }
 };
 

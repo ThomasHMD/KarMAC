@@ -2167,6 +2167,88 @@ try {
   await confirmer();
   await calme(900);
   verifier((await params())[0] === avantSon, 'son rechargé sur la piste, à l’identique');
+  await page.eval(() => document.querySelector('.sv-boite').close());
+
+  /* ---- les 96 sons DX7 de la piste 3 (la table et le firmware : essais/sons-dx.mjs) ---- */
+  titre('sons DX7');
+  await page.eval(() => window.fm1.ctx.choix.choisirPiste(2));
+  await page.eval(() => window.fm1.ctx.karma.choisirSon(2, window.fm1.ctx.karma.etat.pistes[2].moteur, 0));
+  await calme(300);
+  const vuDx = () => page.eval(() => {
+    const p = window.fm1.ctx.karma.etat.pistes[2];
+    return {
+      son: [p.preset, p.params[63], p.params[64]], carte: document.querySelector('.p3 .son b').textContent, panneau: document.querySelector('#detail h2').textContent,
+      ligne: [...document.querySelectorAll('.so-son[aria-selected="true"]')].map((x) => [...x.querySelectorAll('b, small')].map((y) => y.textContent).join(' | ')).join(),
+      enVue: (() => { const [l, r] = [document.querySelector('.so-liste'), document.querySelector('.so-son[aria-selected="true"]')].map((x) => x?.getBoundingClientRect()); return Boolean(l?.height && r && r.top >= l.top - 1 && r.bottom <= l.bottom + 1); })(),
+    };
+  });
+  const estDx = async (son, nom, ligne, quoi) => { const v = await vuDx(); verifier(egal(v.son, son) && v.carte === nom && v.panneau === `Piste 3 · ${nom}` && (ligne === null || (v.ligne === ligne && v.enVue === Boolean(ligne))), `${quoi} : ${JSON.stringify(v)}`); };
+  const chercher = (q) => page.eval((t) => { const c = document.querySelector('.so-cherche'); c.value = t; c.dispatchEvent(new Event('input')); return [...document.querySelectorAll('.so-son')].map((x) => [...x.querySelectorAll('b, small')].map((y) => y.textContent).join(' | ')); }, q);
+  await page.clic('.p3 .son');
+  await attendre(400);
+  const tousDx = await chercher('');
+  verifier(tousDx.length === 151 && !tousDx.some((x) => x.startsWith('Dx Bank')) && tousDx[33] === 'Fm Bass | Basse' && tousDx[34] === 'SOLID BASS | Basse · DX7 A' && tousDx[35] === 'Mooger Low | DX7 A' && tousDx[130].startsWith('Formant Vox'), `96 sons à la place des trois banques (${tousDx.length}, ${tousDx.slice(33, 36)})`);
+  verifier((await chercher('dx7')).length === 96 && egal(await chercher('steinw'), ['STEINWAY | Clavier · DX7 B']), 'trouvés par « dx7 » et par leur nom');
+  const avantDx = (await params())[2];
+  await page.clic('.so-choisir[data-cle="f35.10"]');
+  await calme(400);
+  await estDx([35, 10, 41], 'STEINWAY', 'STEINWAY | Clavier · DX7 B', 'choisi au clic depuis la recherche');
+  await chercher('');
+  await page.eval(() => window.fm1.ctx.karma.regler(2, 64, 48, { origine: 'machine' }));
+  await calme(200);
+  await estDx([35, 10, 48], 'SITAR', 'SITAR | Pincé · DX7 B', 'HARM tourné, la fenêtre ouverte : la ligne suit');
+  await page.eval(() => window.fm1.ctx.karma.regler(2, 63, 12, { origine: 'machine' }));
+  await calme(200);
+  await estDx([35, 12, 48], 'Dx Bank B', '', 'un modèle qui n’est plus DX7 : le nom d’avant, aucune ligne');
+  await annuler();
+  verifier((await params())[2].split(' ').slice(0, 3).join() === avantDx.split(' ').slice(0, 3).join() && (await vuDx()).carte === 'Fold Lead', `un seul ⌘Z : le son d’avant (${(await vuDx()).carte})`);
+  // « Son d'usine » : le même son DX7, ses autres réglages remis
+  await chercher('steinw');
+  await page.clic('.so-choisir[data-cle="f35.10"]');
+  await calme(400);
+  await page.eval(async () => { const k = window.fm1.ctx.karma; await k.regler(2, 65, 99); await k.regler(2, 64, 42); });
+  await page.eval(() => document.querySelector('#detail .usine').click());
+  await calme(400);
+  await estDx([35, 10, 41], 'STEINWAY', 'STEINWAY | Clavier · DX7 B', '« Son d’usine » garde le son DX7');
+  const timbre = () => page.eval(() => window.fm1.ctx.karma.etat.pistes[2].params[65]);
+  const remis = await timbre();
+  await annuler();
+  verifier(remis !== 99 && await timbre() === 99, `« Son d’usine » remet les autres réglages (${remis}), ⌘Z les rend`);
+  await annuler();
+  await page.eval(() => document.querySelector('.so-boite').close());
+
+  // les flèches de la carte : la même liste
+  const fleche = async (sens) => { await page.clic(`.p3 .fleche[aria-label^="Son ${sens}"]`); await calme(400); };
+  await page.eval(() => window.fm1.ctx.karma.choisirSon(2, window.fm1.ctx.karma.etat.pistes[2].moteur, 33));
+  await calme(300);
+  await fleche('suivant');
+  await estDx([34, 9, 2], 'SOLID BASS', null, 'flèche › après Fm Bass');
+  await fleche('suivant');
+  await estDx([34, 9, 6], 'Mooger Low', null, 'flèche › dans la banque');
+  await fleche('précédent');
+  await fleche('précédent');
+  verifier((await vuDx()).carte === 'Fm Bass', 'flèche ‹ : retour à Fm Bass');
+  await page.eval(() => window.fm1.ctx.karma.choisirSon(2, window.fm1.ctx.karma.etat.pistes[2].moteur, 37));
+  await calme(300);
+  await fleche('précédent');
+  await estDx([36, 11, 124], 'BR TRUMPET', null, 'flèche ‹ avant Formant Vox');
+  await page.eval(() => window.fm1.ctx.karma.regler(2, 63, 12));
+  await calme(200);
+  await fleche('suivant');
+  await estDx([36, 11, 2], 'CLICK 124', null, 'modèle changé, flèche › : le premier son de sa banque');
+
+  // les noms proposés à la sauvegarde, et la fenêtre Chanson
+  await page.clic('.sv-sauver');
+  await page.jusqua(() => document.querySelector('.sv-bulle:popover-open .sv-bulle-renommer') !== null, 20000);
+  verifier((await fichiers()).some((f) => / · .+, .+, CLICK 124, /.test(f.titre)), 'la sauvegarde complète nomme le son');
+  await page.clic('.sv-voir');
+  await attendre(900);
+  await page.eval(() => [...document.querySelectorAll('.sv-actions button')].find((x) => x.textContent.startsWith('Garder le son')).click());
+  await page.jusqua(() => document.querySelector('.sv-nom-champ') !== null);
+  verifier(/^Son CLICK 124 \(piste 3\)/.test(await page.eval(() => document.querySelector('.sv-nom-champ').value)), 'le son seul aussi');
+  await page.eval(() => document.querySelector('.sv-boite').close());
+  await page.eval(() => window.fm1.ctx.morceaux.ouvrir());
+  verifier(await page.jusqua(() => document.querySelector('.ch-carte .ch-sons li:nth-child(3)')?.textContent === 'CLICK 124', 15000).catch(() => false), 'la fenêtre Chanson aussi');
 
   }
   if (partie === 'carte') {
