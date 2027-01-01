@@ -107,6 +107,17 @@ export function ressemblance(a, b) {
   }
   return tout ? Math.min(1, communs / tout) : 0;
 }
+// Le même morceau, quelles que soient les lettres : les boucles A à D de celle qui en a le moins (deux au moins) en
+// trouvent chacune une à 0,85 ou plus dans l'autre, une à une. Une boucle contre une boucle, comme `ressemblance`.
+export function memeMorceau(a, b) {
+  const remplies = (c) => (c?.parties ?? []).filter(pleine);
+  const seule = (o) => ({ parties: [o], boucle: { objet: null } });
+  const [petite, grande] = [remplies(a), remplies(b)].toSorted((x, y) => x.length - y.length);
+  if (petite.length < 2) return false;
+  const proche = petite.map((p) => grande.map((q) => ressemblance(seule(p), seule(q)) >= RETOUCHE));
+  const poser = (i, prises) => i === petite.length || proche[i].some((oui, j) => oui && !prises.has(j) && poser(i + 1, new Set([...prises, j])));
+  return poser(0, new Set());
+}
 // `a` est `b`, continuée : une boucle intacte, ou presque tout pareil. Deux chansons sans rapport se ressemblent déjà un
 // peu (mêmes forces, mêmes temps de batterie) : le doute ne suffit pas.
 export const prolonge = (a, b) => enCommun(a, b) || ressemblance(a, b) >= 0.8;

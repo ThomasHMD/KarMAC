@@ -138,11 +138,12 @@ const PARTIES = {
     await b.surLeFm1([pas(0, 5, 45), [95, [2, 1]], [95, [1, 0]]]);
     const travail = (await b.etat()).places[1];
     await attendre(7000); await b.repos();
-    await b.trames();
+    await b.trames(); await b.corbeille();
     await b.defaire();
     let la = await b.etat();
     let nom = /SONG 2 avait changé sur le FM-1 : ce qu’il y avait est gardé sur le Mac, « (.+?) »/.exec(await b.message())?.[1];
-    ok(la.places[1] === null && la.mac[nom] === travail && travail !== la.mac['Démo'], `⌘Z : ce que le FM-1 y avait sauvé est d’abord sur le Mac, sous le nom dit (${nom}, ${Object.keys(la.mac)}, ${await b.message()})`);
+    // une version plus récente de « Démo » : son fichier se met à jour (pas de « Démo 2 »), l'ancienne version à la Corbeille
+    ok(la.places[1] === null && la.mac[nom] === travail && nom === 'Démo' && egal(Object.keys(la.mac).sort(), ['Démo', 'Lune']) && (await b.corbeille()).includes('Démo.fm1chanson.json'), `⌘Z : ce que le FM-1 y avait sauvé est d’abord sur le Mac, sous le nom dit (${nom}, ${Object.keys(la.mac)}, ${await b.message()})`);
     ok(la.enCours === la.places[0], 'et la chanson ouverte sur le FM-1 n’a pas bougé');
     await b.refaire();
     ok((await b.etat()).places[1] === travail, '⇧⌘Z remet ce qui y était avant ⌘Z');
@@ -1322,6 +1323,159 @@ const PARTIES = {
   },
 
   /* ---- une séquence tourne ; un KARMA sans la commande ---- */
+  /* ---- une chanson = une ligne (2.8.0) : un morceau déjà sur le Mac ne fait pas un fichier de plus ---- */
+  async doublons(ok) {
+    const { memeMorceau } = await import('../ihm/places.js');
+    const air = chanson('ABCD', { ordre: 'ABCD', graine: 1 });
+    // la même, C et D échangées : « Can't Stop 2 »
+    const croisee = structuredClone(air);
+    [croisee.parties[2], croisee.parties[3]] = [{ ...air.parties[3], id: 4 }, { ...air.parties[2], id: 5 }];
+    const [lune, travail] = [chanson('A', { bpm: 95, graine: 3 }), chanson('AB', { graine: 9 })];
+    ok(memeMorceau(air, croisee) && memeMorceau(croisee, air), 'C et D échangées : le même morceau');
+    ok(!memeMorceau(air, chanson('ABCD', { graine: 40 })) && !memeMorceau(lune, lune), 'un autre morceau, ou une seule boucle : non');
+    // ce qui quitte le dossier (Corbeille, remplacement) est noté avec son contenu
+    const suivre = (b) => b.page.eval(async () => {
+      const { empreinteDe } = await import('/places.js');
+      const { ctx } = window.fm1; const a = ctx.pont.appeler;
+      window.essai.jete = [];
+      ctx.pont.appeler = async (nom, args) => {
+        if (nom === 'fichiers.corbeille' || (nom === 'fichiers.ecrire' && args.remplacer && !args.sansCorbeille)) {
+          try { const c = await a('fichiers.lire', { nom: args.nom }); if (c.format === 'fm1-chanson') window.essai.jete.push(empreinteDe(c)); } catch { /* pas encore là */ }
+        }
+        return a(nom, args);
+      };
+    });
+    const jete = (b) => b.page.eval(() => window.essai.jete.splice(0));
+    const banc2 = async (etat, o) => { const b = await banc(etat, o); await suivre(b); await b.ouvrir(); return b; };
+
+    // sauvée sur le FM-1 sous une autre version, puis remplacée : le fichier se met à jour, l'ancienne à la Corbeille
+    let b = await banc2(await machine(SONGS, { enCours: travail, places: [null, croisee, null], fichiers: { ...enFichier('Air', air), ...enFichier('Lune', lune) } }));
+    await b.mettre('Lune', 2);
+    let la = await b.etat();
+    ok(egal(Object.keys(la.mac).sort(), ['Air', 'Lune']) && la.mac.Air === await e(croisee) && (await jete(b)).includes(await e(air)), `version plus récente : « Air » à jour, l’ancienne à la Corbeille (${Object.keys(la.mac)}, ${await b.message()})`);
+    await b.defaire();
+    ok((await b.etat()).places[1] === await e(croisee), `⌘Z remet la place (${await b.message()})`);
+    await b.page.fermer();
+
+    // l'appli l'a mise dans la place, puis le fichier a été réécrit : le plus ancien passe par la Corbeille, le fichier reste
+    b = await banc2(await machine(SONGS, { enCours: travail, fichiers: { ...enFichier('Air', air), ...enFichier('Lune', lune) } }));
+    await b.mettre('Air', 2);
+    await b.page.eval(async (f) => { await window.fm1.ctx.pont.appeler('fichiers.ecrire', { nom: 'Air.fm1chanson.json', contenu: { ...f, date: new Date().toISOString() }, remplacer: true, sansCorbeille: true }); }, enFichier('Air', croisee)['Air.fm1chanson.json']);
+    await jete(b);
+    await b.mettre('Lune', 2);
+    la = await b.etat();
+    ok(egal(Object.keys(la.mac).sort(), ['Air', 'Lune']) && la.mac.Air === await e(croisee) && (await jete(b)).includes(await e(air)), `version plus ancienne : « Air » ne bouge pas, l’ancienne est à la Corbeille (${await b.message()})`);
+    ok(/L’ancienne version de « Air » est dans la Corbeille/.test(await b.message()), `et c’est dit (${await b.message()})`);
+    await b.page.fermer();
+
+    // son fichier est celui d'une autre place, et les deux diffèrent vraiment : la seule fois où l'on numérote
+    b = await banc2(await machine(SONGS, { enCours: travail, places: [air, croisee, null], fichiers: { ...enFichier('Air', air), ...enFichier('Lune', lune) } }));
+    await b.mettre('Lune', 2);
+    la = await b.etat();
+    ok(la.mac.Air === await e(air) && la.mac['Air 2'] === await e(croisee), `tenu par SONG 1 : « Air 2 » (${Object.keys(la.mac)}, ${await b.message()})`);
+    await b.page.fermer();
+
+    // la chanson en cours, sans fichier à son nom, mise dans une place : « Air » se met à jour
+    b = await banc2(await machine(SONGS, { enCours: croisee, fichiers: enFichier('Air', air) }));
+    await b.clicPlace(3);
+    la = await b.etat();
+    ok(egal(Object.keys(la.mac), ['Air']) && la.mac.Air === la.places[2] && (await jete(b)).includes(await e(air)), `mise dans une place : pas de fichier de plus (${Object.keys(la.mac)}, ${await b.message()})`);
+    await b.defaire();
+    ok((await b.etat()).places[2] === null, '⌘Z vide la place');
+    await b.page.fermer();
+
+    // importer une chanson déjà là : une question
+    const importer = async (b, titre, c) => {
+      await b.page.eval(async (f) => { const { ctx } = window.fm1; const r = await ctx.pont.appeler('fichiers.ecrire', { nom: 'Air.fm1chanson.json', contenu: f }); ctx.morceaux.recevoir(r.nom); }, enFichier(titre, c)[`${titre}.fm1chanson.json`]);
+      await b.page.jusqua(() => document.querySelector('dialog.confirmation[open]'), 10000);
+    };
+    for (const [reponse, noms] of [['non', ['Air', 'Air 2']], ['oui', ['Air']]]) {
+      b = await banc2(await machine(SONGS, { enCours: travail, fichiers: enFichier('Air', air) }));
+      await importer(b, 'Air', croisee);
+      ok(await b.question() === '« Air » est déjà sur le Mac', `import : une question (${await b.question()})`);
+      const boutons = await b.page.eval(() => [...document.querySelectorAll('dialog.confirmation[open] button')].map((x) => x.textContent));
+      ok(egal(boutons, ['Garder les deux', 'Remplacer']), `ses deux réponses (${boutons})`);
+      await b.page.clic(`dialog.confirmation[open] button[value="${reponse}"]`); await b.repos(); await attendre(500);
+      la = await b.etat();
+      ok(egal(Object.keys(la.mac).sort(), noms) && Object.values(la.mac).includes(await e(croisee)), `${reponse} : ${Object.keys(la.mac)}`);
+      if (reponse === 'oui') ok((await jete(b)).includes(await e(air)), 'l’ancienne à la Corbeille');
+      ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+      await b.page.fermer();
+    }
+  },
+
+  /* ---- les doublons déjà sur le Mac : un bouton, qui dit ce qu'il garde ---- */
+  async reunir(ok) {
+    const air = chanson('ABCD', { ordre: 'ABCD', graine: 1 });
+    const croisee = structuredClone(air);
+    [croisee.parties[2], croisee.parties[3]] = [{ ...air.parties[3], id: 4 }, { ...air.parties[2], id: 5 }];
+    const [autre, travail] = [chanson('ABCD', { bpm: 95, graine: 40 }), chanson('AB', { graine: 9 })];
+    const daté = (nom, c, jour) => { const f = enFichier(nom, c); Object.values(f)[0].date = `2026-12-${jour}T10:00:00.000Z`; return f; };
+    const fichiers = () => ({ ...daté('Air', air, '20'), ...daté('Air 2', croisee, '30'), ...daté('Air 3', autre, '31') });
+    const bouton = (b) => b.page.eval(() => { const x = document.querySelector('.mx-reunir'); return x.checkVisibility() ? x.textContent : null; });
+    let b = await banc(await machine(SONGS, { enCours: travail, fichiers: fichiers() }));
+    await b.ouvrir();
+    ok(await bouton(b) === 'Réunir 1 doublon', `le bouton (${await bouton(b)})`);
+    await b.image('r-avant');
+    await b.page.clic('.mx-reunir'); await attendre(300);
+    const texte = await b.page.eval(() => document.querySelector('dialog.confirmation[open] p').textContent);
+    ok(texte === 'Gardée : « Air 2 », sous le nom « Air » ; à la Corbeille du Mac : « Air ».', `il dit d’abord (${texte})`);
+    await b.image('r-question');
+    await b.page.clic('dialog.confirmation[open] button[value="non"]'); await b.repos();
+    ok(Object.keys((await b.etat()).mac).length === 3, 'annuler : rien ne bouge');
+    await b.page.clic('.mx-reunir'); await attendre(300);
+    await b.page.clic('dialog.confirmation[open] button[value="oui"]'); await b.repos(); await attendre(9000); await b.repos();
+    let la = await b.etat();
+    ok(egal(Object.keys(la.mac).sort(), ['Air', 'Air 3']) && la.mac.Air === await e(croisee) && la.mac['Air 3'] === await e(autre), `réunis, la garde ne recrée rien (${Object.keys(la.mac)}, ${await b.message()})`);
+    ok(await bouton(b) === null, 'plus de bouton');
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+
+    // celle qui est dans une place est gardée, même plus ancienne ; son nom la suit
+    b = await banc(await machine(SONGS, { enCours: travail, places: [null, air, null], fichiers: fichiers() }));
+    await b.ouvrir();
+    await b.page.clic('.mx-reunir'); await attendre(300);
+    await b.page.clic('dialog.confirmation[open] button[value="oui"]'); await b.repos();
+    la = await b.etat();
+    ok(egal(Object.keys(la.mac).sort(), ['Air', 'Air 3']) && la.mac.Air === await e(air) && (await b.cartes())[1].nom === 'Air', `la place garde la sienne (${Object.keys(la.mac)}, ${JSON.stringify(await b.cartes())})`);
+    await b.page.fermer();
+
+    // les deux dans des places : on n'y touche pas
+    b = await banc(await machine(SONGS, { enCours: travail, places: [air, croisee, null], fichiers: fichiers() }));
+    await b.ouvrir();
+    ok(await bouton(b) === null, `deux dans des places : pas de bouton (${await bouton(b)})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
+  /* ---- « Déplacer sur le Mac » : la place se libère, la chanson est sur le Mac ---- */
+  async deplacer(ok) {
+    const [x, y] = [chanson('AB', { graine: 1 }), chanson('A', { bpm: 95, graine: 2 })];
+    const b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: { ...enFichier('Démo', x), ...enFichier('Lune', y) } }));
+    await b.ouvrir();
+    const avant = await b.etat();
+    const boutons = await b.page.eval(() => [...document.querySelectorAll('.pl-place')].map((li) => [li.querySelector('.pl-vider')?.textContent ?? null, Boolean(li.querySelector('.pt-bouton'))]));
+    ok(egal(boutons, [['Déplacer sur le Mac', false], ['Déplacer sur le Mac', false], [null, false]]), `un bouton par place occupée, plus de « … » (${JSON.stringify(boutons)})`);
+    ok(!/slot/i.test(await b.page.eval(() => document.body.textContent)), 'jamais « slot »');
+    await b.image('v-places');
+    await b.page.clic('.pl-place[data-place="2"] .pl-vider'); await b.repos();
+    let la = await b.etat();
+    ok(la.places[1] === null && la.enCours === avant.enCours && (await b.cartes())[0].quoi === 'Ouverte' && la.mac.Lune === avant.places[1], `place fermée : libre, sans l’ouvrir (${await b.message()})`);
+    ok(/SONG 2 est libre\. « Lune » est sur le Mac\./.test(await b.message()), `le message (${await b.message()})`);
+    await b.defaire();
+    ok(pareil(await b.etat(), avant), `⌘Z la remet (${await b.message()})`);
+    await b.page.clic('.pl-place[data-place="1"] .pl-vider'); await b.repos();
+    la = await b.etat();
+    ok(la.places[0] === null && la.enCours !== avant.enCours && Object.values(la.mac).includes(avant.enCours), `place ouverte : libre, la chanson est sur le Mac (${await b.message()})`);
+    ok(/SONG 1 est libre\. « Démo » est sur le Mac\. Ta boucle repart à zéro : ⌘Z remet tout\./.test(await b.message()), `le message (${await b.message()})`);
+    await b.defaire();
+    await attendre(9000); await b.repos();
+    la = await b.etat();
+    ok(pareil(la, avant), `⌘Z remet tout (${JSON.stringify([avant, la])} ${await b.message()})`);
+    ok(!b.page.erreurs.length, `aucune erreur (${b.page.erreurs[0]})`);
+    await b.page.fermer();
+  },
+
   async refus(ok) {
     const [x, y] = [chanson('AB', { graine: 1 }), chanson('A', { bpm: 95, graine: 2 })];
     let b = await banc(await machine(SONGS, { enCours: x, places: [x, y, null], fichiers: enFichier('Démo', x) }));

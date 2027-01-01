@@ -27,7 +27,7 @@ export function points(nom, actions) {
 }
 
 // Une place. Le nom de celle qui est ouverte se change d'un clic (`renommer`) ; `champ` : sa saisie en cours. `quoi` : 'ouverte', 'ouvrir', 'commencer' (vide) 'mettre' (la chanson en cours cherche sa place) ou 'inconnue' (pas encore lue).
-export function cartePlace({ rang, quoi, nom, detail, parties, actions, choisir, champ, renommer }) {
+export function cartePlace({ rang, quoi, nom, detail, parties, actions, choisir, champ, renommer, deplacer }) {
   const geste = { ouverte: 'Ouverte', ouvrir: 'Ouvrir', commencer: 'Commencer ici', mettre: 'Mettre ici', inconnue: '' }[quoi];
   const corps = [
     h('span', { class: 'pl-tete' }, h('span', { class: 'pl-num' }, `SONG ${rang + 1}`), h('span', { class: 'pl-geste' }, geste)),
@@ -35,7 +35,9 @@ export function cartePlace({ rang, quoi, nom, detail, parties, actions, choisir,
     h('span', { class: 'pl-detail' }, ...parties.map((oui, k) => (oui ? h('span', { class: 'ch-lettre', 'data-lettre': LETTRES[k] }, LETTRES[k]) : null)), h('span', {}, detail)),
   ];
   const attributs = { class: 'pl-corps', 'data-place': rang + 1 };
-  return h('li', { class: `pl-place pl-${quoi}`, 'data-place': rang + 1, 'aria-current': quoi === 'ouverte' ? 'true' : null },
+  return h('li', { class: `pl-place pl-${quoi}${deplacer ? ' pl-occupee' : ''}`, 'data-place': rang + 1, 'aria-current': quoi === 'ouverte' ? 'true' : null },
     quoi === 'ouverte' || quoi === 'inconnue' ? h('div', attributs, ...corps) : h('button', { type: 'button', ...attributs, onclick: choisir }, ...corps),
+    // à côté de la carte, jamais dedans : il ne l'ouvre pas
+    deplacer ? h('button', { type: 'button', class: 'btn mini pl-vider', 'aria-label': `Déplacer sur le Mac la chanson de SONG ${rang + 1}`, onclick: deplacer }, 'Déplacer sur le Mac') : null,
     actions?.some(Boolean) ? points(`Autres actions pour SONG ${rang + 1}`, actions) : null);
 }

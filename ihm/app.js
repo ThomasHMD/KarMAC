@@ -148,6 +148,7 @@ sur('Machine', machine, $('#machine'), ctx);
 const sauvegardesMontees = sur('Sauvegardes', sauvegardes, barreMontee.sauvegardes, ctx);
 ctx.sauvegardes = sauvegardesMontees;
 ctx.morceaux = sur('Morceaux', await charger('morceaux'), barreMontee.morceaux, ctx);
+sur('Progression', await charger('progression'), $('#progression'), ctx);
 sur('Mise à jour', await charger('maj'), document.querySelector('.barre .marque'), ctx);
 sur('Enregistrement du son', await charger('wav'), barreMontee.wav, ctx);
 sur('Aide', await charger('aide'), document.querySelector('.pied'), ctx);

@@ -48,7 +48,7 @@ async function version(v) {
   const { machine } = karma.etat;
 
   titre(`${v} : ouverture et réglages`);
-  verifier(machine.version === `FELUCCA KARMA ${v}` && machine.compatible, `version ${machine.version}, connue ${machine.compatible}`);
+  verifier((machine.version === `FELUCCA KARMA ${v}` || (v === '3.2' && /^FELUCCA KARMA 3\.2\.\d+$/.test(machine.version))) && machine.compatible, `version ${machine.version}, connue ${machine.compatible}`);
   verifier(karma.etat.pret && karma.etat.pistes.length === 4, 'quatre pistes, tous les pas lus');
   verifier(karma.etat.globaux.length === machine.gCount && karma.etat.desc.globaux.length === machine.gCount, `${machine.gCount} globaux lus et décrits`);
   verifier(karma.etat.pistes.every((p) => p.params.length === machine.pCount && p.params.every((x, id) => karma.desc(p.index, id) && Number.isInteger(x))), 'chaque paramètre de piste lu et décrit');

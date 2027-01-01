@@ -1,0 +1,50 @@
+/* La progression de la chanson, sous la barre du haut. Sans @layer : elle réécrit la trame de la page quand elle est là. */
+:root { --pg-h: 1.75rem; }
+.pg { display: grid; grid-template-columns: minmax(5rem, 11rem) minmax(0, 1fr) 33rem; align-items: stretch; gap: 0.75rem; box-sizing: border-box; block-size: var(--pg-h); padding: 0.125rem 0.5rem; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); overflow: clip; }
+.pg[hidden] { display: none; }
+.pg p { margin: 0; }
+.pg-nom { align-self: center; overflow: clip; color: var(--fg); font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pg [data-lettre="A"] { --lettre: var(--t1); }
+.pg [data-lettre="B"] { --lettre: var(--t2); }
+.pg [data-lettre="C"] { --lettre: var(--warn); }
+.pg [data-lettre="D"] { --lettre: var(--t4); }
+.pg-piste { position: relative; min-inline-size: 0; overflow: clip; }
+.pg-blocs { display: flex; block-size: 100%; margin: 0; padding: 0; list-style: none; }
+/* largeurs proportionnelles aux durées : aucune marge ni bordure qui les fausserait */
+.pg-blocs li { display: grid; flex-basis: 0; place-items: center; min-inline-size: 0; overflow: clip; background: color-mix(in srgb, var(--lettre) 30%, var(--bg)); box-shadow: inset -2px 0 var(--bg), inset 0 0.25rem var(--lettre); color: var(--fg); white-space: nowrap; }
+.pg-blocs b { font-family: var(--titre); font-weight: 400; font-size: 1rem; -webkit-font-smoothing: none; }
+.pg-blocs li.pg-vide { background: var(--bg); box-shadow: inset -2px 0 var(--bg), inset 0 0.25rem var(--s3); color: var(--fg3); }
+.pg-blocs li[data-passe] { background: var(--bg); color: var(--fg3); box-shadow: inset -2px 0 var(--bg), inset 0 0.25rem color-mix(in srgb, var(--lettre) 45%, var(--bg)); }
+.pg-blocs li[data-ici] { background: var(--lettre); color: var(--bg); }
+.pg-blocs li[data-ici] b { font-weight: 700; }
+/* le trait de lecture : la piste entière glissée de la part jouée */
+.pg-trait { position: absolute; inset: 0; translate: calc(var(--p, 0) * 100%) 0; border-inline-start: 0.1875rem solid #fff; pointer-events: none; transition: translate 100ms linear; }
+.pg-trait[hidden] { display: none; }
+.pg-droite { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; min-inline-size: 0; white-space: nowrap; }
+.pg-ici { flex: none; color: var(--fg); font-family: var(--titre); font-size: 1.25rem; line-height: 1.25rem; -webkit-font-smoothing: none; }
+.pg-sous { display: flex; gap: 1rem; min-inline-size: 0; font-size: var(--t-val); color: var(--fg2); }
+.pg-ensuite { min-inline-size: 0; overflow: clip; text-overflow: ellipsis; }
+.pg-temps { flex: none; color: var(--fg3); }
+/* la dernière mesure avant un changement : fixe, en jaune, sans clignoter */
+.pg-derniere { border-color: var(--warn); }
+.pg-derniere .pg-ensuite { color: var(--warn); font-weight: 700; }
+.pg-derniere .pg-ici { color: var(--warn); }
+.pg-inconnue .pg-ensuite { color: var(--warn); }
+.pg .sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+
+/* La hauteur : des cellules de réglage un peu moins hautes (la zone basse garde sa grille de batterie et l'écran simulé).
+   Sous 1250 px, la ligne d'aide du bas laisse aussi sa place tant que la bande est là. */
+:root:has(#progression:not([hidden])) { --cell-h: clamp(28px, calc(100dvh * 0.0365 - 6.6px), 46px); }
+body:has(> .pg:not([hidden])) { grid-template-rows: auto auto auto minmax(0, 1fr) var(--sol-h) auto; }
+body:has(> .pg:not([hidden])) > .sequenceur { grid-row: 4 / 6; }
+@media (max-height: 1249px) {
+  body:has(> .pg:not([hidden])) { grid-template-rows: auto auto auto minmax(0, 1fr) var(--sol-h); }
+  body:has(> .pg:not([hidden])) > .pied { display: none; }
+}
+@media (max-height: 899px) {
+  body:has(> .pg:not([hidden])) { grid-template-rows: auto auto auto minmax(20rem, 1fr) var(--sol-h); }
+  body[data-vue="sequenceur"]:has(> .pg:not([hidden])) { grid-template-rows: auto auto auto minmax(0, 1fr) 0; }
+}
+@media (min-height: 1250px) {
+  :root:has(#progression:not([hidden])) { --cell-h: clamp(29px, calc(34px + (100dvh - 1360px) * 0.12), 42px); }
+}

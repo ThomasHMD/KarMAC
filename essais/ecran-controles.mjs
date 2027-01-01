@@ -253,6 +253,8 @@ export const FINITION = `
 async function tailles(nav, srv, verifier, l, h) {
   const page = await nav.page(l, h);
   await page.aller(adresse(srv.url));
+  // BANDE=1 : les mêmes contrôles, la bande de progression de la chanson affichée (SONG MODE)
+  if (process.env.BANDE) await page.js(`window.fm1.ctx.morceaux.suivi = () => ({ nom: 'Une chanson au nom assez long', bpm: 120, mesures: 5.5, inconnue: false, recommencer: false, blocs: [{ lettre: 'A', mesures: 4 }, { lettre: 'B', mesures: 20 }, { lettre: 'C', mesures: 1 }] }); await new Promise((r) => setTimeout(r, 400));`);
   for (const [nom, piste, moteur] of VUES) {
     await preparer(page, piste, moteur);
     const c = await page.js(COUPES);

@@ -178,14 +178,14 @@ const creer = (nom, classe, texte) => {
   return e;
 };
 
-function confirmer({ titre, texte = '', ok = 'Continuer', danger = false, dans = document.body }) {
+function confirmer({ titre, texte = '', ok = 'Continuer', non: refus = 'Annuler', danger = false, dans = document.body }) {
   const d = creer('dialog', 'confirmation');
   const h = creer('h2', '', titre);
   h.id = `conf-${Math.random().toString(36).slice(2)}`;
   d.setAttribute('aria-labelledby', h.id);
   const f = creer('form');
   f.method = 'dialog';
-  const non = creer('button', 'btn', 'Annuler');
+  const non = creer('button', 'btn', refus);
   non.value = 'non';
   non.autofocus = true;
   const oui = creer('button', danger ? 'btn danger' : 'btn pri', ok);
